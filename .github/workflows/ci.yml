@@ -1,0 +1,94 @@
+# Every push and pull request: build the database, fill it with made-up listings, and run
+# every test and check. No private data and no paid service is involved.
+
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  python:
+    name: Pipeline and backend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      # The same settings file the project reads locally, with throwaway values
+      - name: Write the settings
+        run: |
+          cat > .env <<'EOF'
+          POSTGRES_DB=apartments
+          POSTGRES_USER=apartments_app
+          POSTGRES_PASSWORD=ci-only-password
+          POSTGRES_PORT=5432
+          POSTGRES_AGENT_USER=apartments_agent
+          POSTGRES_AGENT_PASSWORD=ci-only-agent-password
+          AGENT_DAILY_BUDGET_USD=1.00
+          EOF
+
+      # Our own image: Postgres with PostGIS and pgvector, as on the developer's machine
+      - name: Start the database
+        run: docker compose up -d --wait db
+
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+
+      - name: Pipeline - install
+        working-directory: pipeline
+        run: uv sync --locked
+
+      - name: Pipeline - lint and format
+        working-directory: pipeline
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Build the schema
+        working-directory: pipeline
+        run: uv run python -m apartments.migrate
+
+      # Through the real collector, parser and enrichment; walks are estimated, since the
+      # routing engine is not started here, and embeddings are stand-in vectors
+      - name: Fill it with made-up listings
+        working-directory: pipeline
+        run: uv run python -m apartments.synthetic --database apartments --fake-embeddings
+
+      - name: Pipeline - tests
+        working-directory: pipeline
+        run: uv run pytest -q
+
+      - name: Backend - install
+        working-directory: backend
+        run: uv sync --locked
+
+      - name: Backend - lint and format
+        working-directory: backend
+        run: |
+          uv run ruff check .
+          uv run ruff format --check .
+
+      - name: Backend - tests
+        working-directory: backend
+        run: uv run pytest -q
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run build

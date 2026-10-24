@@ -1,0 +1,50 @@
+services:
+  db:
+    # Build our own image from db/Dockerfile instead of downloading a ready one
+    build: ./db
+    image: apartments-db
+    container_name: apartments-db
+    restart: unless-stopped
+    # Values come from the .env file next to this one
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    # host:container. 127.0.0.1 means only this machine can connect, not the network
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT}:5432"
+    volumes:
+      # The database files, kept by Docker outside the container
+      - db_data:/var/lib/postgresql/data
+      # Scripts that run on first start
+      - ./db/init/20-extensions.sql:/docker-entrypoint-initdb.d/20-extensions.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # The routing engine: answers "how long on foot from A to B", with hills
+  valhalla:
+    image: ghcr.io/valhalla/valhalla-scripted:3.9.1
+    container_name: apartments-valhalla
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8002:8002"
+    volumes:
+      # The map download and the routing graph built from it. In data/, so never committed.
+      - ./data/valhalla:/custom_files
+    environment:
+      # On first start: download the OpenStreetMap extract and build the routing graph
+      tile_urls: https://download.geofabrik.de/asia/israel-and-palestine-latest.osm.pbf
+      # Download elevation data for the area and attach it to the streets
+      build_elevation: "True"
+      # Not needed for walking times: country borders and time zones
+      build_admins: "False"
+      build_time_zones: "False"
+      # On later starts: reuse the graph that was already built
+      use_tiles_ignore_pbf: "True"
+      serve_tiles: "True"
+
+volumes:
+  db_data:

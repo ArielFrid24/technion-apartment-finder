@@ -1,0 +1,368 @@
+import { useEffect, useMemo, useState } from 'react'
+import {
+  fetchDestinations,
+  fetchFeatureNames,
+  fetchHealth,
+  fetchListingPoints,
+  fetchWalkAreas,
+  searchListings,
+} from './api'
+import type {
+  Destination,
+  FeatureName,
+  Found,
+  Health,
+  ListingPoint,
+  ListingPoints,
+  WalkAreas,
+  FilterForm,
+} from './api'
+import ChatPanel from './ChatPanel'
+import GroupList from './GroupList'
+import ListingPanel from './ListingPanel'
+import ListingsMap from './ListingsMap'
+import type { Bounds } from './ListingsMap'
+import ResultsPanel from './ResultsPanel'
+import { NO_FILTERS } from './filters'
+import type { Filters, Shown, Sort } from './filters'
+import { formatAgo, formatCount, isStale } from './format'
+import { COLORS } from './mapStyle'
+import { t } from './strings'
+
+type Tab = 'list' | 'chat'
+
+export default function App() {
+  const [listings, setListings] = useState<ListingPoints | null>(null)
+  const [featureNames, setFeatureNames] = useState<FeatureName[]>([])
+  const [destinations, setDestinations] = useState<Destination[]>([])
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  // The listings sharing the clicked spot, when a spot with several was clicked
+  const [group, setGroup] = useState<ListingPoint[] | null>(null)
+  // The side panel: the list of flats in view, or the assistant
+  const [tab, setTab] = useState<Tab>('list')
+  const [sideOpen, setSideOpen] = useState(window.innerWidth > 640)
+  // The listings of the assistant's latest answer, picked out on the map
+  const [highlightedIds, setHighlightedIds] = useState<number[]>([])
+  // A listing to fly to: picked in the chat or in the list
+  const [focus, setFocus] = useState<{ id: number; at: number } | null>(null)
+  const [hoveredId, setHoveredId] = useState<number | null>(null)
+  const [bounds, setBounds] = useState<Bounds | null>(null)
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS)
+  // What the search form kept for the filters, by listing id; null when nothing is filtered
+  const [found, setFound] = useState<Map<number, Found> | null>(null)
+  const [sort, setSort] = useState<Sort>('deal')
+  const [error, setError] = useState<string | null>(null)
+  // The areas within walking minutes of the gates, and whether they are shown
+  const [walkAreas, setWalkAreas] = useState<WalkAreas | null>(null)
+  const [showWalkAreas, setShowWalkAreas] = useState(true)
+  // How fresh the data is; the map works without it
+  const [health, setHealth] = useState<Health | null>(null)
+
+  // Runs once when the page opens: load the map points, the vocabulary and the gates
+  useEffect(() => {
+    const controller = new AbortController()
+    Promise.all([
+      fetchListingPoints(controller.signal),
+      fetchFeatureNames(controller.signal),
+      fetchDestinations(controller.signal),
+    ])
+      .then(([points, names, places]) => {
+        setListings(points)
+        setFeatureNames(names)
+        setDestinations(places)
+      })
+      .catch((e: Error) => {
+        if (e.name !== 'AbortError') setError(e.message)
+      })
+    fetchHealth(controller.signal)
+      .then(setHealth)
+      .catch(() => {})
+    fetchWalkAreas(controller.signal)
+      .then(setWalkAreas)
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
+
+  // The filters go through the real search form, a moment after the last change. It keeps
+  // "possible" listings too: those whose ad does not say, which are shown faded, not dropped.
+  useEffect(() => {
+    const form = toSearchForm(filters)
+    if (!form) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      searchListings(form, controller.signal)
+        .then((result) => setFound(new Map(result.listings.map((item) => [item.id, item]))))
+        .catch(() => {})
+    }, 250)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [filters])
+
+  // The search's answer counts only while something is filtered
+  const filtered = toSearchForm(filters) ? found : null
+
+  // The listings the filters keep, as the map draws them: "possible" ones marked
+  const visible = useMemo<ListingPoints | null>(() => {
+    if (!listings) return null
+    if (!filtered) return listings
+    return {
+      type: 'FeatureCollection',
+      features: listings.features
+        .filter((feature) => filtered.has(feature.properties.id))
+        .map((feature) => {
+          const item = filtered.get(feature.properties.id)!
+          return item.status === 'possible'
+            ? { ...feature, properties: { ...feature.properties, possible: true } }
+            : feature
+        }),
+    }
+  }, [listings, filtered])
+
+  // The cards: the visible listings inside the map's view, in the chosen order
+  const shown = useMemo<Shown[]>(() => {
+    if (!visible || !bounds) return []
+    const inView = visible.features.filter(
+      ({
+        geometry: {
+          coordinates: [lon, lat],
+        },
+      }) => lon >= bounds.west && lon <= bounds.east && lat >= bounds.south && lat <= bounds.north,
+    )
+    const cards = inView.map((feature) => ({
+      ...feature.properties,
+      unknown: filtered?.get(feature.properties.id)?.unknown,
+    }))
+    return cards.sort(ORDER[sort])
+  }, [visible, bounds, filtered, sort])
+
+  if (error) {
+    return (
+      <main className="status">
+        <h1>{t.loadFailedTitle}</h1>
+        <p>{t.loadFailedHelp}</p>
+        <p className="status-detail">{error}</p>
+      </main>
+    )
+  }
+  if (!listings || !visible) {
+    return <main className="status">{t.loading}</main>
+  }
+
+  function closePanel() {
+    setSelectedId(null)
+    setGroup(null)
+  }
+
+  function pick(id: number) {
+    setSelectedId(id)
+    setGroup(null)
+    setFocus({ id, at: Date.now() })
+  }
+
+  function openTab(next: Tab) {
+    setSideOpen(!(sideOpen && tab === next))
+    setTab(next)
+  }
+
+  const stale = health?.updated_at ? isStale(health.updated_at) : false
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <Logo />
+          <div>
+            <h1>{t.appName}</h1>
+            <p className="tagline">{t.tagline}</p>
+          </div>
+        </div>
+        <div
+          className={`summary${stale ? ' summary-stale' : ''}`}
+          title={stale ? t.stale : undefined}
+        >
+          {t.summary(formatCount(listings.features.length))}
+          {health?.updated_at && (
+            <span className="summary-updated"> · {t.updated(formatAgo(health.updated_at))}</span>
+          )}
+        </div>
+        <button
+          className={`chat-open${sideOpen && tab === 'chat' ? ' chat-open-active' : ''}`}
+          onClick={() => openTab('chat')}
+          aria-pressed={sideOpen && tab === 'chat'}
+        >
+          <span aria-hidden="true">✦</span> {t.chatOpen}
+        </button>
+      </header>
+      <main className="map-area">
+        <ListingsMap
+          listings={visible}
+          destinations={destinations}
+          walkAreas={showWalkAreas ? walkAreas : null}
+          selectedId={selectedId}
+          hoveredId={hoveredId}
+          highlightedIds={highlightedIds}
+          focus={focus}
+          onSelect={(id) => {
+            setSelectedId(id)
+            setGroup(null)
+          }}
+          onSelectGroup={(clicked) => {
+            setGroup(clicked)
+            setSelectedId(null)
+          }}
+          onHover={setHoveredId}
+          onBounds={setBounds}
+        />
+        <Legend
+          walkAreas={walkAreas !== null && walkAreas.features.length > 0}
+          showWalkAreas={showWalkAreas}
+          onToggleWalkAreas={() => setShowWalkAreas(!showWalkAreas)}
+        />
+
+        <aside className={`side${sideOpen ? '' : ' side-closed'}`}>
+          <div className="tabs" role="tablist">
+            {(['list', 'chat'] as const).map((name) => (
+              <button
+                key={name}
+                role="tab"
+                aria-selected={tab === name}
+                className={`tab${tab === name ? ' tab-on' : ''}`}
+                onClick={() => {
+                  setTab(name)
+                  setSideOpen(true)
+                }}
+              >
+                {name === 'list' ? t.tabList : t.tabChat}
+              </button>
+            ))}
+            <button
+              className="side-toggle"
+              onClick={() => setSideOpen(!sideOpen)}
+              aria-label={t.close}
+            >
+              {sideOpen ? '×' : '☰'}
+            </button>
+          </div>
+          {/* Both stay mounted, so switching tabs keeps the conversation and the scroll */}
+          <div className="side-body" hidden={tab !== 'list'}>
+            <ResultsPanel
+              shown={shown}
+              filters={filters}
+              onFilters={setFilters}
+              sort={sort}
+              onSort={setSort}
+              featureNames={featureNames}
+              hoveredId={hoveredId}
+              selectedId={selectedId}
+              onHover={setHoveredId}
+              onSelect={pick}
+            />
+          </div>
+          <div className="side-body" hidden={tab !== 'chat'}>
+            <ChatPanel
+              listings={listings}
+              featureNames={featureNames}
+              onHighlight={setHighlightedIds}
+              onSelect={pick}
+            />
+          </div>
+        </aside>
+
+        {selectedId !== null ? (
+          <ListingPanel
+            key={selectedId}
+            listingId={selectedId}
+            featureNames={featureNames}
+            onClose={closePanel}
+            // Opened from a group: offer the way back to it
+            onBack={group ? () => setSelectedId(null) : undefined}
+          />
+        ) : (
+          group && (
+            <aside className="panel">
+              <button className="panel-close" onClick={closePanel} aria-label={t.close}>
+                ×
+              </button>
+              <GroupList group={group} onPick={setSelectedId} />
+            </aside>
+          )
+        )}
+      </main>
+    </div>
+  )
+}
+
+/** The filters as a search form, or null when nothing is filtered. */
+function toSearchForm(filters: Filters): FilterForm | null {
+  const form: FilterForm = {}
+  if (filters.maxPrice !== null) form.price = { max: filters.maxPrice }
+  if (filters.minRooms !== null) form.rooms = { min: filters.minRooms }
+  if (filters.maxWalk !== null) form.walk = { max_minutes: filters.maxWalk }
+  if (filters.features.length) form.features = filters.features
+  return Object.keys(form).length ? form : null
+}
+
+const DEAL_RANK: Record<string, number> = { good_deal: 0, fair: 1, expensive: 2 }
+const last = (value: number | null | undefined) => value ?? Number.POSITIVE_INFINITY
+
+// How each sort orders the cards; full matches always come before "possible" ones
+const ORDER: Record<Sort, (a: Shown, b: Shown) => number> = {
+  deal: (a, b) =>
+    possibleFirst(a, b) ||
+    last(DEAL_RANK[a.deal ?? '']) - last(DEAL_RANK[b.deal ?? '']) ||
+    last(a.price) - last(b.price),
+  price: (a, b) => possibleFirst(a, b) || last(a.price) - last(b.price),
+  walk: (a, b) => possibleFirst(a, b) || last(a.walk_minutes) - last(b.walk_minutes),
+  newest: (a, b) =>
+    possibleFirst(a, b) || (b.published_at ?? '').localeCompare(a.published_at ?? ''),
+}
+
+function possibleFirst(a: Shown, b: Shown) {
+  return Number(Boolean(a.unknown?.length)) - Number(Boolean(b.unknown?.length))
+}
+
+/** The mark next to the name: a house with a map pin. */
+function Logo() {
+  return (
+    <svg className="logo" viewBox="0 0 32 32" aria-hidden="true">
+      <rect width="32" height="32" rx="9" fill={COLORS.fair} />
+      <path d="M8 15.5 16 9l8 6.5V24H8z" fill="#ffffff" />
+      <circle cx="16" cy="17.5" r="3.2" fill={COLORS.good_deal} />
+    </svg>
+  )
+}
+
+/** What the colours of the price pills mean, and the switch for the walking areas. */
+function Legend({
+  walkAreas,
+  showWalkAreas,
+  onToggleWalkAreas,
+}: {
+  walkAreas: boolean
+  showWalkAreas: boolean
+  onToggleWalkAreas: () => void
+}) {
+  return (
+    <div className="legend" aria-label={t.legendTitle}>
+      <span className="legend-title">{t.legendTitle}</span>
+      {(['good_deal', 'fair', 'expensive'] as const).map((deal) => (
+        <span key={deal} className="legend-item">
+          <span className="legend-swatch" style={{ background: COLORS[deal] }} />
+          {t.legend[deal]}
+        </span>
+      ))}
+      {walkAreas && (
+        <button
+          className={`legend-toggle${showWalkAreas ? ' legend-toggle-on' : ''}`}
+          onClick={onToggleWalkAreas}
+          aria-pressed={showWalkAreas}
+        >
+          <span className="legend-area" aria-hidden="true" />
+          {t.walkAreas}
+        </button>
+      )}
+    </div>
+  )
+}

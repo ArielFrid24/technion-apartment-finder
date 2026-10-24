@@ -1,0 +1,372 @@
+# Evaluation set: free-text requests and the search form each should produce.
+#
+# This measures structured extraction: the step where the model turns a request into the
+# search form (backend/src/apartments_api/search.py). Each case gives:
+#   request  the text as a student would write it
+#   form     the conditions the request should produce, in the search form's own fields
+#   fuzzy    the parts no field can hold, which go to search by meaning (may be empty)
+#   kind     what the case tests:
+#              plain       one clear reading
+#              convention  a vague word ("near", "cheap") that needs an agreed number
+#              ambiguous   more than one fair reading; the agent may also ask
+#              limitation  the form cannot express it; the right answer says so
+#   also_accept  other readings that are just as right (optional)
+#   notes    why the expected answer is what it is
+#
+# DRAFT 2026-10-16, written by Claude for Ariel to correct. The conventions it uses are listed
+# in evals/README.md and need Ariel's agreement.
+
+- id: pets-walk
+  request: "דירה שמאפשרת חיות מחמד במרחק של עד 10 דקות הליכה מהטכניון"
+  form:
+    walk: {max_minutes: 10}
+    features: [pets_allowed]
+  fuzzy: []
+  kind: plain
+
+- id: pets-walk-quiet
+  request: "I want a quiet pet friendly place that is max 10 min walk to the Technion"
+  form:
+    walk: {max_minutes: 10}
+    features: [pets_allowed]
+  fuzzy: [quiet]
+  kind: plain
+  notes: The example used to explain the pipeline.
+
+- id: three-rooms-neighbourhood-price
+  request: "דירת 3 חדרים עד 4,000 ש״ח בנווה שאנן"
+  form:
+    rooms: {min: 3, max: 3}
+    price: {max: 4000}
+    neighborhoods: ["נווה שאנן"]
+  fuzzy: []
+  kind: plain
+
+- id: studio-near-cheap
+  request: "studio near the Technion under 2500"
+  form:
+    property_types: [studio]
+    price: {max: 2500}
+    walk: {max_minutes: 15}
+  fuzzy: []
+  kind: convention
+  notes: '"Near the Technion" is taken as at most a 15 minute walk.'
+
+- id: parking-elevator
+  request: "דירה עם חניה ומעלית"
+  form:
+    features: [parking, elevator]
+  fuzzy: []
+  kind: plain
+
+- id: alone-not-shared
+  request: "אני מחפש דירה רק לעצמי, לא דירת שותפים"
+  form:
+    rental_types: [whole]
+  fuzzy: []
+  kind: plain
+  notes: A whole flat. Ads that only allow roommates are still whole flats.
+
+- id: room-near-nesher-gate
+  request: "חדר בדירת שותפים ליד שער נשר"
+  form:
+    rental_types: [room]
+    walk: {max_minutes: 10}
+  fuzzy: []
+  kind: limitation
+  notes: >
+    The form measures the walk to the nearest gate of a group, so it cannot ask for one
+    particular gate. The right answer says so. This case shows a gap in the form.
+
+- id: supermarket-bus-stop
+  request: "קרוב לסופר ולתחנת אוטובוס"
+  form:
+    nearby:
+      - {kinds: [{key: shop, value: supermarket}], within_m: 400}
+      - {kinds: [{key: highway, value: bus_stop}], within_m: 400}
+  fuzzy: []
+  kind: convention
+  notes: '"Close to" an everyday place is taken as within 400 metres.'
+
+- id: dog-park-pets
+  request: "pet friendly with a dog park within 500 meters"
+  form:
+    features: [pets_allowed]
+    nearby:
+      - {kinds: [{key: leisure, value: dog_park}], within_m: 500}
+  fuzzy: []
+  kind: plain
+
+- id: direct-bus-20
+  request: "צריך קו אוטובוס ישיר לטכניון שלוקח פחות מ-20 דקות"
+  form:
+    direct_bus: {max_minutes: 20}
+  also_accept:
+    - direct_bus: {max_minutes: 19}
+  fuzzy: []
+  kind: plain
+  notes: >
+    "Less than 20" read strictly is at most 19, since the form's minutes are whole numbers.
+    Added 2026-10-21 after the first Haiku run read it that way in all three runs.
+
+- id: furnished-ac-now
+  request: "דירה מרוהטת עם מזגן, כניסה מיידית"
+  form:
+    features: [furnished, air_conditioning, immediate_entrance]
+  fuzzy: []
+  kind: plain
+
+- id: available-november
+  request: "available from the beginning of November"
+  form:
+    available_by: "2026-11-01"
+  fuzzy: []
+  kind: convention
+  notes: Dates without a year are read relative to the date of the run (here October 2026).
+
+- id: no-agency
+  request: "בלי תיווך בבקשה"
+  form:
+    advertiser_types: [private]
+  fuzzy: []
+  kind: plain
+
+- id: rooms-and-price-ranges
+  request: "2-3 חדרים, בין 2,500 ל-3,500"
+  form:
+    rooms: {min: 2, max: 3}
+    price: {min: 2500, max: 3500}
+  fuzzy: []
+  kind: plain
+
+- id: safe-room
+  request: "חשוב לי שיהיה ממ״ד"
+  form:
+    features: [safe_room]
+  fuzzy: []
+  kind: plain
+
+- id: high-floor-view
+  request: "קומה גבוהה עם נוף"
+  form:
+    floor: {min: 4}
+  fuzzy: [view]
+  kind: ambiguous
+  notes: '"High floor" has no fixed meaning; 4 and up is a guess. The view goes to search by meaning.'
+
+- id: city-nesher
+  request: "משהו בנשר"
+  form:
+    cities: ["נשר"]
+  fuzzy: []
+  kind: plain
+
+- id: garden-apartment
+  request: "looking for a garden apartment"
+  form:
+    property_types: [garden_apartment]
+  fuzzy: []
+  kind: plain
+
+- id: quiet-bright-walking
+  request: "quiet and bright, walking distance from campus"
+  form:
+    walk: {max_minutes: 15}
+  fuzzy: [quiet, bright]
+  kind: convention
+  notes: '"Walking distance" is taken as at most a 15 minute walk.'
+
+- id: near-gym
+  request: "ליד חדר כושר"
+  form:
+    nearby:
+      - kinds: [{key: leisure, value: fitness_centre}, {key: leisure, value: sports_centre}]
+        within_m: 800
+  fuzzy: []
+  kind: convention
+  notes: >
+    One word, two map kinds: OpenStreetMap files gyms under both. Only 4 fitness centres are
+    mapped in the area, so coverage is thin and the answer should say so.
+
+- id: near-mall
+  request: "close to a mall"
+  form:
+    nearby:
+      - {kinds: [{key: shop, value: mall}], within_m: 1000}
+  fuzzy: []
+  kind: convention
+  notes: A mall is a less frequent trip than a supermarket, so "close" is taken as 1 km.
+
+- id: pharmacy-post-office
+  request: "בית מרקחת ודואר בסביבה"
+  form:
+    nearby:
+      - {kinds: [{key: amenity, value: pharmacy}], within_m: 400}
+      - {kinds: [{key: amenity, value: post_office}], within_m: 400}
+  fuzzy: []
+  kind: convention
+
+- id: train-station
+  request: "near the train station"
+  form:
+    nearby:
+      - {kinds: [{key: railway, value: station}], within_m: 1000}
+  fuzzy: []
+  kind: convention
+
+- id: little-climb
+  request: "לא יותר מ-50 מטר עלייה בדרך לטכניון"
+  form: {}
+  fuzzy: []
+  kind: limitation
+  notes: >
+    The climb is stored but the form has no field for it yet. The right answer says the
+    condition cannot be applied. A candidate for extending the form.
+
+- id: cheap
+  request: "דירה זולה"
+  form:
+    price: {max: 2500}
+  fuzzy: []
+  kind: ambiguous
+  notes: >
+    "Cheap" depends on the person. Either a stated assumption (here, at most 2,500, below the
+    median of 3,000) or a question back to the user is a good answer.
+
+- id: three-roommates-per-person
+  request: "דירה ל-3 שותפים, עד 1,500 לאחד"
+  form:
+    rooms: {min: 4}
+    price: {max: 4500}
+    features: [roommates_allowed]
+  fuzzy: []
+  kind: plain
+  notes: >
+    Israeli room counts include the living room, so three bedrooms is 4 rooms. The price is
+    per person, so the flat costs at most 3 x 1,500. Requiring roommates_allowed makes ads
+    that do not mention it "possible", not excluded.
+
+- id: wheelchair
+  request: "accessible for a wheelchair"
+  form:
+    features: [accessible]
+  fuzzy: []
+  kind: plain
+
+- id: ahuza-english
+  request: "pet friendly flat with a balcony in Ahuza under 5000"
+  form:
+    features: [pets_allowed, balcony]
+    neighborhoods: ["אחוזה"]
+    price: {max: 5000}
+  fuzzy: []
+  kind: plain
+  notes: An English place name has to be matched to the Hebrew one the data uses.
+
+- id: near-beach
+  request: "near the beach"
+  form: {}
+  fuzzy: [near the beach]
+  kind: limitation
+  notes: >
+    Beaches are not among the place kinds loaded from the map, so no exact condition exists.
+    The right answer says so; ads that mention the sea can still be found by meaning.
+
+- id: storage
+  request: "דירה עם מחסן"
+  form:
+    features: [storage_room]
+  fuzzy: []
+  kind: plain
+
+- id: newest-walk-price
+  request: "עד 15 דקות הליכה ועד 3,000, תראה לי את החדשות ביותר"
+  form:
+    walk: {max_minutes: 15}
+    price: {max: 3000}
+    sort: newest
+  fuzzy: []
+  kind: plain
+
+- id: cheapest-near
+  request: "הכי זול ליד הטכניון"
+  form:
+    walk: {max_minutes: 15}
+    sort: price
+  fuzzy: []
+  kind: convention
+
+- id: kosher
+  request: "kosher kitchen please"
+  form:
+    features: [kosher_kitchen]
+  fuzzy: []
+  kind: plain
+
+- id: sublet
+  request: "סאבלט לחודשיים"
+  form:
+    property_types: [sublet]
+  fuzzy: [two months]
+  kind: plain
+  notes: The length of a sublet is only in the ad's text.
+
+- id: house-with-yard
+  request: "a house with a yard"
+  form:
+    property_types: [house, two_family_house]
+  fuzzy: [yard]
+  kind: ambiguous
+  notes: A garden apartment also has a yard; whether to include it is a judgement call.
+
+- id: renovated-two-rooms-hadar
+  request: "2 חדרים משופצת בהדר"
+  form:
+    rooms: {min: 2, max: 2}
+    features: [renovated]
+    neighborhoods: ["הדר מרכז", "הדר עליון"]
+  fuzzy: []
+  kind: plain
+  notes: One spoken name, two neighbourhoods in the data.
+
+- id: kindergarten
+  request: "יש לי ילד קטן, חשוב שיהיה גן ילדים קרוב"
+  form:
+    nearby:
+      - {kinds: [{key: amenity, value: kindergarten}], within_m: 400}
+  fuzzy: []
+  kind: convention
+
+- id: frequent-bus
+  request: "a direct bus to campus that comes at least every 10 minutes in the morning"
+  form:
+    direct_bus: {max_minutes: 30, min_morning_trips: 12}
+  fuzzy: []
+  kind: convention
+  notes: >
+    Every 10 minutes over the two morning hours is 12 departures. No time limit is stated;
+    30 minutes door to door is assumed so that roundabout lines are left out.
+
+- id: not-ground-floor
+  request: "לא קומת קרקע"
+  form:
+    floor: {min: 1}
+  fuzzy: []
+  kind: plain
+
+- id: two-neighbourhoods
+  request: "Neve Sha'anan or Ramot Remez, up to 3 rooms"
+  form:
+    neighborhoods: ["נווה שאנן", "רמות רמז"]
+    rooms: {max: 3}
+  fuzzy: []
+  kind: plain
+
+- id: safe-quiet-area
+  request: "אזור שקט ובטוח"
+  form: {}
+  fuzzy: [quiet, safe area]
+  kind: ambiguous
+  notes: >
+    Nothing exact. "Safe" could also mean a safe room (ממ״ד); a good answer asks or treats
+    it as a feeling about the area.

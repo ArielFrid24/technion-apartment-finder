@@ -1,0 +1,50 @@
+[project]
+name = "apartments"
+version = "0.1.0"
+description = "Data pipeline for the student apartment finder: collect, extract, enrich"
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=2.1.0",
+    "dagster>=1.13.26",
+    "dagster-webserver>=1.13.26",
+    "lightgbm>=4.5",
+    "mlflow>=3.17.2",
+    "osmium>=4.0",
+    "pandas>=2.2",
+    "psycopg[binary]>=3.2",
+    "python-dotenv>=1.0",
+    "scikit-learn>=1.5",
+    "sentence-transformers>=3.0",
+    "shap>=0.46",
+]
+
+[dependency-groups]
+dev = [
+    "jupyter>=1.1",
+    "matplotlib>=3.9",
+    "pytest>=8",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/apartments"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+# E, F: basic errors. I: import order. B: likely bugs. UP: outdated syntax.
+select = ["E", "F", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Test files hold made-up data tables, where a wide line is clearer than a wrapped one
+"tests/*" = ["E501"]
+# Notebooks print long explanatory lines
+"notebooks/*" = ["E501"]

@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A made-up map for the tests. The test box is lon 35.00 to 35.10, lat 32.70 to 32.80. -->
+<osm version="0.6" generator="hand">
+  <!-- A shop, as a point -->
+  <node id="1" lat="32.7500" lon="35.0500" version="1">
+    <tag k="shop" v="supermarket"/>
+    <tag k="name" v="סופר לדוגמה"/>
+    <tag k="name:en" v="Example Market"/>
+    <tag k="opening_hours" v="Su-Th 07:00-22:00"/>
+  </node>
+  <!-- A bus stop: "highway" is a road key, but this value is a place -->
+  <node id="2" lat="32.7510" lon="35.0510" version="1">
+    <tag k="highway" v="bus_stop"/>
+    <tag k="name" v="תחנה לדוגמה"/>
+  </node>
+  <!-- A road junction: "highway" with a value that is not a place -->
+  <node id="3" lat="32.7520" lon="35.0520" version="1">
+    <tag k="highway" v="traffic_signals"/>
+  </node>
+  <!-- A named point that belongs to no place family -->
+  <node id="4" lat="32.7530" lon="35.0530" version="1">
+    <tag k="name" v="סתם נקודה"/>
+  </node>
+  <!-- A cafe outside the test box -->
+  <node id="5" lat="31.7700" lon="35.2100" version="1">
+    <tag k="amenity" v="cafe"/>
+  </node>
+  <!-- Both a leisure and a sport tag: the earlier family wins -->
+  <node id="6" lat="32.7540" lon="35.0540" version="1">
+    <tag k="sport" v="climbing"/>
+    <tag k="leisure" v="sports_centre"/>
+  </node>
+  <!-- The corners of a park -->
+  <node id="11" lat="32.7600" lon="35.0600" version="1"/>
+  <node id="12" lat="32.7600" lon="35.0620" version="1"/>
+  <node id="13" lat="32.7620" lon="35.0620" version="1"/>
+  <node id="14" lat="32.7620" lon="35.0600" version="1"/>
+  <!-- The ends of a street -->
+  <node id="21" lat="32.7700" lon="35.0700" version="1"/>
+  <node id="22" lat="32.7710" lon="35.0710" version="1"/>
+  <!-- A park, as a closed outline -->
+  <way id="100" version="1">
+    <nd ref="11"/>
+    <nd ref="12"/>
+    <nd ref="13"/>
+    <nd ref="14"/>
+    <nd ref="11"/>
+    <tag k="leisure" v="park"/>
+    <tag k="name" v="גן לדוגמה"/>
+  </way>
+  <!-- A street: not a place -->
+  <way id="101" version="1">
+    <nd ref="21"/>
+    <nd ref="22"/>
+    <tag k="highway" v="residential"/>
+    <tag k="name" v="רחוב לדוגמה"/>
+  </way>
+</osm>
