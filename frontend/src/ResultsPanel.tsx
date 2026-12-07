@@ -9,17 +9,8 @@ import { t } from './strings'
 const PRICES = [2000, 2500, 3000, 3500, 4000, 5000]
 const ROOMS = [1, 2, 3, 4]
 const WALKS = [10, 15, 20, 30]
-// The features worth a quick filter; the assistant handles all the others
-const QUICK_FEATURES = [
-  'pets_allowed',
-  'parking',
-  'air_conditioning',
-  'safe_room',
-  'furnished',
-  'elevator',
-  'balcony',
-  'renovated',
-]
+// The feature filters shown before "more": the vocabulary comes most stated first
+const FIRST_FEATURES = 8
 const PAGE = 40
 
 interface Props {
@@ -33,6 +24,8 @@ interface Props {
   selectedId: number | null
   onHover: (id: number | null) => void
   onSelect: (id: number) => void
+  /** Given when the filtered search failed: shows the error and a way to try again */
+  onRetrySearch: (() => void) | null
 }
 
 export default function ResultsPanel({
@@ -46,12 +39,14 @@ export default function ResultsPanel({
   selectedId,
   onHover,
   onSelect,
+  onRetrySearch,
 }: Props) {
   // How many cards to show: a page, more on request, and a page again for a new list. The
   // list it belongs to is kept with it, so a new list resets it during render, with no effect.
   const [page, setPage] = useState({ shown, limit: PAGE })
   const limit = page.shown === shown ? page.limit : PAGE
   const hoveredCard = useRef<HTMLLIElement>(null)
+  const [allFeatures, setAllFeatures] = useState(false)
   const possible = shown.filter((listing) => listing.unknown?.length).length
   const filtering =
     filters.maxPrice !== null ||
@@ -59,10 +54,20 @@ export default function ResultsPanel({
     filters.maxWalk !== null ||
     filters.features.length > 0
 
-  // A pin hovered on the map brings its card into view
+  // A pin hovered on the map brings its card into view; instantly for readers who ask for
+  // reduced motion
   useEffect(() => {
-    hoveredCard.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    hoveredCard.current?.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' })
   }, [hoveredId])
+
+  // Every feature some active listing states, from the database: none is written in here.
+  // A filter that is on stays in view even when it would sit behind "more".
+  const stated = featureNames.filter((feature) => feature.listings > 0)
+  const features = allFeatures
+    ? stated
+    : stated.filter((f, i) => i < FIRST_FEATURES || filters.features.includes(f.key))
+  const hidden = stated.length - features.length
 
   const label = (key: string) => {
     const feature = featureNames.find((f) => f.key === key)
@@ -129,8 +134,8 @@ export default function ResultsPanel({
             </select>
           </label>
         </div>
-        <div className="chips">
-          {QUICK_FEATURES.map((key) => (
+        <div className="chips" id="feature-filters">
+          {features.map(({ key }) => (
             <button
               key={key}
               className={`chip${filters.features.includes(key) ? ' chip-on' : ''}`}
@@ -140,6 +145,16 @@ export default function ResultsPanel({
               {label(key)}
             </button>
           ))}
+          {(hidden > 0 || allFeatures) && (
+            <button
+              className="chip chip-more"
+              aria-expanded={allFeatures}
+              aria-controls="feature-filters"
+              onClick={() => setAllFeatures(!allFeatures)}
+            >
+              {allFeatures ? t.fewerFeatures : t.moreFeatures(hidden)}
+            </button>
+          )}
           {filtering && (
             <button className="chip chip-clear" onClick={() => onFilters(NO_FILTERS)}>
               {t.clearFilters}
@@ -149,9 +164,10 @@ export default function ResultsPanel({
       </div>
 
       <div className="results-bar">
+        {/* After a failed search there is no count to give: "0 flats" would read as a result */}
         <span>
-          {t.inView(formatCount(shown.length))}
-          {possible > 0 && t.inViewPossible(formatCount(possible))}
+          {!onRetrySearch && t.inView(formatCount(shown.length))}
+          {!onRetrySearch && possible > 0 && t.inViewPossible(formatCount(possible))}
         </span>
         <label className="sort">
           <span className="visually-hidden">{t.sortBy}</span>
@@ -165,7 +181,14 @@ export default function ResultsPanel({
         </label>
       </div>
 
-      {shown.length === 0 ? (
+      {onRetrySearch ? (
+        <div className="results-empty results-failed" role="alert">
+          <p>{t.searchFailed}</p>
+          <button className="chip" onClick={onRetrySearch}>
+            {t.tryAgain}
+          </button>
+        </div>
+      ) : shown.length === 0 ? (
         <p className="results-empty">{t.noneInView}</p>
       ) : (
         <ul className="cards" onMouseLeave={() => onHover(null)}>

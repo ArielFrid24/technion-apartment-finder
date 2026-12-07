@@ -28,6 +28,7 @@ interface Props {
 export default function ListingPanel({ listingId, featureNames, onClose, onBack }: Props) {
   const [listing, setListing] = useState<ListingDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
 
   // Fetch the details when the panel opens. App gives the panel a new key for each listing,
   // so a different listing starts a fresh panel and this runs again.
@@ -40,7 +41,12 @@ export default function ListingPanel({ listingId, featureNames, onClose, onBack 
       })
     // If another listing is picked before this one arrives, drop this request
     return () => controller.abort()
-  }, [listingId])
+  }, [listingId, attempt])
+
+  function retry() {
+    setError(null)
+    setAttempt(attempt + 1)
+  }
 
   return (
     <aside className="panel panel-listing">
@@ -53,9 +59,14 @@ export default function ListingPanel({ listingId, featureNames, onClose, onBack 
         </button>
       )}
       {error && (
-        <p className="panel-message">
-          {t.listingFailed} {error}
-        </p>
+        <div className="panel-message" role="alert">
+          <p>{t.listingFailed}</p>
+          <button className="chip" onClick={retry}>
+            {t.tryAgain}
+          </button>
+          {/* The technical reason, for whoever runs the site */}
+          <p className="panel-muted">{error}</p>
+        </div>
       )}
       {!error && !listing && <p className="panel-message">{t.loadingListing}</p>}
       {listing && <Details listing={listing} featureNames={featureNames} />}

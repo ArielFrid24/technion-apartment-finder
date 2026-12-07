@@ -9,10 +9,11 @@ import type { ExpressionSpecification, Map as MapLibreMap } from 'maplibre-gl'
 import type { LayerProps } from 'react-map-gl/maplibre'
 
 export const COLORS = {
-  good_deal: '#2b8a3e',
+  // Each verdict color carries white 13px text at 4.5:1 or more (WCAG 1.4.3), measured
+  good_deal: '#2a853c',
   fair: '#1d5f5b',
-  expensive: '#c75b12',
-  none: '#6b7a79',
+  expensive: '#be5711',
+  none: '#697877',
   highlighted: '#c2255c',
   selected: '#12302e',
   cluster: '#1d5f5b',
@@ -65,10 +66,30 @@ export function addPillImages(map: MapLibreMap) {
   }
 }
 
+/**
+ * A second cue beside the verdict's color, for anyone who cannot tell the colors apart: below
+ * the usual range points down, above it points up. The map font has both characters.
+ */
+export const DEAL_MARKS: Record<'good_deal' | 'fair' | 'expensive', string> = {
+  good_deal: '▼',
+  fair: '',
+  expensive: '▲',
+}
+
+const DEAL_MARK: ExpressionSpecification = [
+  'match',
+  ['coalesce', ['get', 'deal'], 'none'],
+  'good_deal',
+  `${DEAL_MARKS.good_deal} `,
+  'expensive',
+  `${DEAL_MARKS.expensive} `,
+  '',
+]
+
 const PRICE_TEXT: ExpressionSpecification = [
   'case',
   ['!=', ['get', 'price'], null],
-  ['concat', '₪', ['number-format', ['get', 'price'], {}]],
+  ['concat', DEAL_MARK, '₪', ['number-format', ['get', 'price'], {}]],
   '?',
 ]
 

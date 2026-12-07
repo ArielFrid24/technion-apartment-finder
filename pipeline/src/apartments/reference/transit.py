@@ -22,7 +22,7 @@ import sys
 import zipfile
 from collections import Counter, defaultdict
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -56,10 +56,7 @@ class StopRoute:
 
     weekday_trips: int = 0
     morning_trips: int = 0
-    headsigns: Counter = None  # type: ignore[assignment]
-
-    def __post_init__(self) -> None:
-        self.headsigns = Counter()
+    headsigns: Counter = field(default_factory=Counter)
 
 
 @dataclass

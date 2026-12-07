@@ -3,6 +3,8 @@
   --ink-soft: #55706d;
   --surface: #ffffff;
   --line: #dfe8e6;
+  /* Edges of form controls: 3.1:1 against white, enough to find the control (WCAG 1.4.11) */
+  --control-border: #729a91;
   --accent: #0f6e6a;
   --accent-soft: #e4f1ef;
   --warn-ink: #7a4a00;
@@ -13,7 +15,12 @@
   --topbar: 64px;
 
   color: var(--ink);
-  font-family: 'Heebo', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  font-family:
+    'Heebo',
+    'Segoe UI',
+    system-ui,
+    -apple-system,
+    sans-serif;
   font-size: 15px;
   line-height: 1.45;
 }
@@ -131,7 +138,12 @@ body,
   border-radius: 999px;
   box-shadow: var(--shadow-soft);
   font-size: 13px;
-  white-space: nowrap;
+  /* On a narrow screen it wraps onto two lines rather than running past the edges */
+  flex-wrap: wrap;
+  justify-content: center;
+  row-gap: 6px;
+  width: max-content;
+  max-width: calc(100% - 24px);
   z-index: 1;
 }
 
@@ -144,9 +156,11 @@ body,
   align-items: center;
   gap: 6px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .legend-toggle {
+  white-space: nowrap;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -175,9 +189,14 @@ body,
 }
 
 .legend-swatch {
+  display: inline-grid;
+  place-items: center;
   width: 22px;
-  height: 12px;
+  height: 14px;
   border-radius: 999px;
+  color: #ffffff;
+  font-size: 8px;
+  line-height: 1;
 }
 
 .summary-updated {
@@ -410,8 +429,10 @@ body,
   cursor: pointer;
 }
 
-.panel-back:hover {
-  text-decoration: underline;
+@media (hover: hover) {
+  .panel-back:hover {
+    text-decoration: underline;
+  }
 }
 
 /* The listings that share one spot */
@@ -437,8 +458,10 @@ body,
   cursor: pointer;
 }
 
-.group-list button:hover {
-  background: var(--accent-soft);
+@media (hover: hover) {
+  .group-list button:hover {
+    background: var(--accent-soft);
+  }
 }
 
 .group-list strong {
@@ -465,9 +488,11 @@ body,
   cursor: pointer;
 }
 
-.panel-close:hover {
-  background: var(--accent-soft);
-  color: var(--ink);
+@media (hover: hover) {
+  .panel-close:hover {
+    background: var(--accent-soft);
+    color: var(--ink);
+  }
 }
 
 .panel-message {
@@ -667,8 +692,10 @@ body,
   text-decoration: none;
 }
 
-.panel-link:hover {
-  background: #0b5653;
+@media (hover: hover) {
+  .panel-link:hover {
+    background: #0b5653;
+  }
 }
 
 /* The assistant: a button under the count, and a chat panel on the side where reading starts,
@@ -683,12 +710,13 @@ body,
   font: inherit;
   font-weight: 700;
   cursor: pointer;
-  transition: background 0.15s ease, transform 0.15s ease;
+  transition: background 0.15s ease;
 }
 
-.chat-open:hover {
-  background: #0b5653;
-  transform: translateY(-1px);
+@media (hover: hover) {
+  .chat-open:hover {
+    background: #0b5653;
+  }
 }
 
 .chat-open-active {
@@ -726,8 +754,10 @@ body,
   cursor: pointer;
 }
 
-.chat-new:hover {
-  background: var(--accent-soft);
+@media (hover: hover) {
+  .chat-new:hover {
+    background: var(--accent-soft);
+  }
 }
 
 .chat-messages {
@@ -788,8 +818,10 @@ body,
   cursor: pointer;
 }
 
-.chat-listings button:hover {
-  background: #ffdeeb;
+@media (hover: hover) {
+  .chat-listings button:hover {
+    background: #ffdeeb;
+  }
 }
 
 .chat-how {
@@ -828,7 +860,7 @@ body,
   flex: 1;
   resize: none;
   padding: 8px 10px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-border);
   border-radius: 8px;
   font: inherit;
 }
@@ -875,7 +907,12 @@ body,
   box-shadow: var(--shadow);
   overflow: hidden;
   z-index: 2;
-  transition: height 0.2s ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .side {
+    transition: height 0.2s ease;
+  }
 }
 
 /* Folded away: only the tabs stay, as a small bar */
@@ -916,8 +953,10 @@ body,
   cursor: pointer;
 }
 
-.tab:hover {
-  background: var(--accent-soft);
+@media (hover: hover) {
+  .tab:hover {
+    background: var(--accent-soft);
+  }
 }
 
 .tab-on {
@@ -925,8 +964,10 @@ body,
   color: #ffffff;
 }
 
-.tab-on:hover {
-  background: var(--ink);
+@media (hover: hover) {
+  .tab-on:hover {
+    background: var(--ink);
+  }
 }
 
 .side-toggle {
@@ -941,8 +982,10 @@ body,
   cursor: pointer;
 }
 
-.side-toggle:hover {
-  background: var(--accent-soft);
+@media (hover: hover) {
+  .side-toggle:hover {
+    background: var(--accent-soft);
+  }
 }
 
 /* The list of flats in view */
@@ -974,7 +1017,7 @@ body,
 .filter-field select,
 .sort select {
   padding: 6px 8px;
-  border: 1px solid var(--line);
+  border: 1px solid var(--control-border);
   border-radius: 8px;
   background: var(--surface);
   color: var(--ink);
@@ -1000,11 +1043,15 @@ body,
   font: inherit;
   font-size: 13px;
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition:
+    background 0.15s ease,
+    border-color 0.15s ease;
 }
 
-.chip:hover {
-  border-color: var(--accent);
+@media (hover: hover) {
+  .chip:hover {
+    border-color: var(--accent);
+  }
 }
 
 .chip-on {
@@ -1039,6 +1086,22 @@ body,
   text-align: center;
 }
 
+.results-failed {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  color: var(--warn-ink);
+}
+
+.results-failed p {
+  margin: 0;
+}
+
+.chip-more {
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .cards {
   flex: 1;
   margin: 0;
@@ -1052,13 +1115,14 @@ body,
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--surface);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .card-hovered {
   border-color: var(--accent);
   box-shadow: var(--shadow-soft);
-  transform: translateY(-1px);
 }
 
 .card-selected {
@@ -1232,6 +1296,7 @@ body,
     gap: 10px;
     padding: 6px 12px;
     font-size: 12px;
+    border-radius: 16px;
   }
 
   .side {

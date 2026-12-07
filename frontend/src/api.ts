@@ -117,6 +117,8 @@ export interface FeatureName {
   key: string
   label_he: string
   label_en: string
+  /** How many active listings state it; the vocabulary comes most stated first */
+  listings: number
 }
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {

@@ -84,11 +84,12 @@ class PlaceKind(BaseModel):
 
 
 class FeatureName(BaseModel):
-    """One entry of the feature vocabulary."""
+    """One entry of the feature vocabulary, and how many active listings state it."""
 
     key: str
     label_he: str
     label_en: str
+    listings: int
 
 
 class Destination(BaseModel):
@@ -132,8 +133,17 @@ def health(conn: psycopg.Connection = Depends(get_conn)) -> dict[str, Any]:
 
 @app.get("/api/features")
 def list_features(conn: psycopg.Connection = Depends(get_conn)) -> list[FeatureName]:
-    """The shared feature vocabulary, so the page can show a label for each feature key."""
-    rows = conn.execute("SELECT key, label_he, label_en FROM features ORDER BY label_en")
+    """The shared feature vocabulary, most stated first, so the page can label each feature
+    key and offer the filters that narrow the most listings."""
+    rows = conn.execute(
+        """
+        SELECT f.key, f.label_he, f.label_en,
+               (SELECT count(*) FROM listings l
+                WHERE l.status = 'active' AND l.features ? f.key) AS listings
+        FROM features f
+        ORDER BY listings DESC, f.label_en
+        """
+    )
     return [FeatureName(**row) for row in rows]
 
 

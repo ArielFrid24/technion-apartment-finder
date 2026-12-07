@@ -26,9 +26,13 @@ def test_health_reports_the_listing_count():
     assert isinstance(body["gone"], int)
 
 
-def test_features_lists_the_vocabulary_with_labels():
+def test_features_lists_the_vocabulary_with_labels_most_stated_first():
     body = client.get("/api/features").json()
-    assert {"key": "parking", "label_he": "חניה", "label_en": "Parking"} in body
+    parking = next(f for f in body if f["key"] == "parking")
+    assert (parking["label_he"], parking["label_en"]) == ("חניה", "Parking")
+    counts = [f["listings"] for f in body]
+    assert all(isinstance(n, int) and n >= 0 for n in counts)
+    assert counts == sorted(counts, reverse=True)
 
 
 def test_destinations_include_both_technion_gates():

@@ -5,7 +5,6 @@ import {
   fetchHealth,
   fetchListingPoints,
   fetchWalkAreas,
-  searchListings,
 } from './api'
 import type {
   Destination,
@@ -15,7 +14,6 @@ import type {
   ListingPoint,
   ListingPoints,
   WalkAreas,
-  FilterForm,
 } from './api'
 import ChatPanel from './ChatPanel'
 import GroupList from './GroupList'
@@ -26,8 +24,9 @@ import ResultsPanel from './ResultsPanel'
 import { NO_FILTERS } from './filters'
 import type { Filters, Shown, Sort } from './filters'
 import { formatAgo, formatCount, isStale } from './format'
-import { COLORS } from './mapStyle'
+import { COLORS, DEAL_MARKS } from './mapStyle'
 import { t } from './strings'
+import { useFilteredSearch } from './useFilteredSearch'
 
 type Tab = 'list' | 'chat'
 
@@ -48,8 +47,6 @@ export default function App() {
   const [hoveredId, setHoveredId] = useState<number | null>(null)
   const [bounds, setBounds] = useState<Bounds | null>(null)
   const [filters, setFilters] = useState<Filters>(NO_FILTERS)
-  // What the search form kept for the filters, by listing id; null when nothing is filtered
-  const [found, setFound] = useState<Map<number, Found> | null>(null)
   const [sort, setSort] = useState<Sort>('deal')
   const [error, setError] = useState<string | null>(null)
   // The areas within walking minutes of the gates, and whether they are shown
@@ -83,25 +80,25 @@ export default function App() {
     return () => controller.abort()
   }, [])
 
-  // The filters go through the real search form, a moment after the last change. It keeps
-  // "possible" listings too: those whose ad does not say, which are shown faded, not dropped.
-  useEffect(() => {
-    const form = toSearchForm(filters)
-    if (!form) return
-    const controller = new AbortController()
-    const timer = window.setTimeout(() => {
-      searchListings(form, controller.signal)
-        .then((result) => setFound(new Map(result.listings.map((item) => [item.id, item]))))
-        .catch(() => {})
-    }, 250)
-    return () => {
-      window.clearTimeout(timer)
-      controller.abort()
-    }
-  }, [filters])
+  // The filters go through the real search form. It keeps "possible" listings too: those
+  // whose ad does not say, which are shown faded, not dropped. A failed search shows nothing
+  // and says so, rather than leaving the previous answer on screen as if it were current.
+  const search = useFilteredSearch(filters)
+  const filtered =
+    search.status === 'off' ? null : search.status === 'failed' ? NOTHING : search.found
 
-  // The search's answer counts only while something is filtered
-  const filtered = toSearchForm(filters) ? found : null
+  // Escape closes the listing or group panel, as it closes any overlay
+  const panelOpen = selectedId !== null || group !== null
+  useEffect(() => {
+    if (!panelOpen) return
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      setSelectedId(null)
+      setGroup(null)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [panelOpen])
 
   // The listings the filters keep, as the map draws them: "possible" ones marked
   const visible = useMemo<ListingPoints | null>(() => {
@@ -258,6 +255,7 @@ export default function App() {
               selectedId={selectedId}
               onHover={setHoveredId}
               onSelect={pick}
+              onRetrySearch={search.status === 'failed' ? search.retry : null}
             />
           </div>
           <div className="side-body" hidden={tab !== 'chat'}>
@@ -294,15 +292,8 @@ export default function App() {
   )
 }
 
-/** The filters as a search form, or null when nothing is filtered. */
-function toSearchForm(filters: Filters): FilterForm | null {
-  const form: FilterForm = {}
-  if (filters.maxPrice !== null) form.price = { max: filters.maxPrice }
-  if (filters.minRooms !== null) form.rooms = { min: filters.minRooms }
-  if (filters.maxWalk !== null) form.walk = { max_minutes: filters.maxWalk }
-  if (filters.features.length) form.features = filters.features
-  return Object.keys(form).length ? form : null
-}
+// What a failed search keeps: nothing, so no stale answer is shown as current
+const NOTHING = new Map<number, Found>()
 
 const DEAL_RANK: Record<string, number> = { good_deal: 0, fair: 1, expensive: 2 }
 const last = (value: number | null | undefined) => value ?? Number.POSITIVE_INFINITY
@@ -349,7 +340,10 @@ function Legend({
       <span className="legend-title">{t.legendTitle}</span>
       {(['good_deal', 'fair', 'expensive'] as const).map((deal) => (
         <span key={deal} className="legend-item">
-          <span className="legend-swatch" style={{ background: COLORS[deal] }} />
+          {/* The same mark as on the pins, so the meaning never rests on color alone */}
+          <span className="legend-swatch" style={{ background: COLORS[deal] }} aria-hidden="true">
+            {DEAL_MARKS[deal]}
+          </span>
           {t.legend[deal]}
         </span>
       ))}
