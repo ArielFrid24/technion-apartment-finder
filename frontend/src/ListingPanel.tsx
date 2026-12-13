@@ -7,6 +7,7 @@ import {
   featureLabel,
   flagNote,
   formatDate,
+  isStale,
   formatKey,
   formatClimb,
   formatPrice,
@@ -20,12 +21,20 @@ import { t } from './strings'
 interface Props {
   listingId: number
   featureNames: FeatureName[]
+  /** When the listings were last brought up to date; null while unknown */
+  updatedAt: string | null
   onClose: () => void
   /** Given when the listing was opened from a group, to go back to that group */
   onBack?: () => void
 }
 
-export default function ListingPanel({ listingId, featureNames, onClose, onBack }: Props) {
+export default function ListingPanel({
+  listingId,
+  featureNames,
+  updatedAt,
+  onClose,
+  onBack,
+}: Props) {
   const [listing, setListing] = useState<ListingDetail | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -69,7 +78,7 @@ export default function ListingPanel({ listingId, featureNames, onClose, onBack 
         </div>
       )}
       {!error && !listing && <p className="panel-message">{t.loadingListing}</p>}
-      {listing && <Details listing={listing} featureNames={featureNames} />}
+      {listing && <Details listing={listing} featureNames={featureNames} updatedAt={updatedAt} />}
     </aside>
   )
 }
@@ -77,9 +86,11 @@ export default function ListingPanel({ listingId, featureNames, onClose, onBack 
 function Details({
   listing,
   featureNames,
+  updatedAt,
 }: {
   listing: ListingDetail
   featureNames: FeatureName[]
+  updatedAt: string | null
 }) {
   // The three numbers a flat is first judged by, as tiles
   const stats = [
@@ -107,6 +118,9 @@ function Details({
   return (
     <>
       <Gallery urls={listing.image_urls} />
+      {updatedAt && isStale(updatedAt) && (
+        <p className="panel-stale">{t.stale(formatDate(updatedAt))}</p>
+      )}
       <header className="panel-header">
         {listing.property_type && (
           <p className="panel-kind">{propertyTypeLabel(listing.property_type)}</p>
@@ -197,7 +211,8 @@ function Details({
           value={t.advertiserTypes[listing.advertiser_type] ?? listing.advertiser_type}
         />
         {listing.published_at && (
-          <Row label={t.onTheMarket} value={t.days(daysSince(listing.published_at))} />
+          // Counted to the last update: nobody knows whether the flat stayed listed after it
+          <Row label={t.onTheMarket} value={t.days(daysSince(listing.published_at, updatedAt))} />
         )}
       </dl>
 

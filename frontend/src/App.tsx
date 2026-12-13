@@ -23,7 +23,7 @@ import type { Bounds } from './ListingsMap'
 import ResultsPanel from './ResultsPanel'
 import { NO_FILTERS } from './filters'
 import type { Filters, Shown, Sort } from './filters'
-import { formatAgo, formatCount, isStale } from './format'
+import { formatAgo, formatCount, formatDate, isStale } from './format'
 import { COLORS, DEAL_MARKS } from './mapStyle'
 import { t } from './strings'
 import { useFilteredSearch } from './useFilteredSearch'
@@ -163,7 +163,9 @@ export default function App() {
     setTab(next)
   }
 
-  const stale = health?.updated_at ? isStale(health.updated_at) : false
+  const updatedAt = health?.updated_at ?? null
+  // Once the data is old, its date is what matters: the flats may have been rented since
+  const stale = updatedAt !== null && isStale(updatedAt)
 
   return (
     <div className="app">
@@ -177,11 +179,14 @@ export default function App() {
         </div>
         <div
           className={`summary${stale ? ' summary-stale' : ''}`}
-          title={stale ? t.stale : undefined}
+          title={stale ? t.stale(formatDate(updatedAt)) : undefined}
         >
           {t.summary(formatCount(listings.features.length))}
-          {health?.updated_at && (
-            <span className="summary-updated"> · {t.updated(formatAgo(health.updated_at))}</span>
+          {updatedAt && (
+            <span className="summary-updated">
+              {' · '}
+              {stale ? t.dataUntil(formatDate(updatedAt)) : t.updated(formatAgo(updatedAt))}
+            </span>
           )}
         </div>
         <button
@@ -273,6 +278,7 @@ export default function App() {
             key={selectedId}
             listingId={selectedId}
             featureNames={featureNames}
+            updatedAt={updatedAt}
             onClose={closePanel}
             // Opened from a group: offer the way back to it
             onBack={group ? () => setSelectedId(null) : undefined}

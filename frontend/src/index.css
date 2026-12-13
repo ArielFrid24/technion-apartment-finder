@@ -209,6 +209,16 @@ body,
   color: var(--warn-ink);
 }
 
+/* The same notice inside a listing, where it matters most; on a phone the bar has no room */
+.panel-stale {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--warn-surface);
+  color: var(--warn-ink);
+  font-size: 13px;
+}
+
 .destination-marker {
   padding: 4px 10px;
   background: var(--ink);

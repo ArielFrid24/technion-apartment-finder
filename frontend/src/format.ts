@@ -30,8 +30,7 @@ export const destinationName = (destination: Destination | Walk) =>
   LANG === 'he' ? destination.name_he : destination.name_en
 
 /** "12 min · 850 m", with the minutes rounded to a whole number */
-export const formatWalk = (walk: Walk) =>
-  t.walk(Math.round(walk.minutes), formatCount(walk.metres))
+export const formatWalk = (walk: Walk) => t.walk(Math.round(walk.minutes), formatCount(walk.metres))
 
 /** The climb in both directions, or nothing when it is unknown */
 export const formatClimb = (walk: Walk) =>
@@ -83,9 +82,10 @@ export function formatAgo(iso: string): string {
 /** More than two days since the data was brought up to date. */
 export const isStale = (iso: string) => Date.now() - new Date(iso).getTime() > 2 * 86_400_000
 
-/** Whole days from the given date until now. */
-export function daysSince(iso: string): number {
-  return Math.max(0, Math.floor((Date.now() - new Date(iso).getTime()) / 86_400_000))
+/** Whole days from one date until another, or until now when no other is given. */
+export function daysSince(iso: string, until?: string | null): number {
+  const end = until ? new Date(until).getTime() : Date.now()
+  return Math.max(0, Math.floor((end - new Date(iso).getTime()) / 86_400_000))
 }
 
 interface Range {
