@@ -15,20 +15,24 @@ The rules, applied run by run in the order the runs started:
     (the collector loads it again), since search results can lag behind a removed ad.
   - Its page loaded: active.
   - Its page answered "not found": gone, at once and from this run.
-  - Missing from MISSES_TO_GONE completed sweeps in a row: gone, from the first of them.
-    A sweep that did not complete says nothing about the listings it did not reach.
+  - Missing on MISSED_DAYS_TO_GONE separate days with no sighting between: gone, from the
+    first miss. Several sweeps on one day (Israel time) count once, since a listing the site
+    leaves out of one sweep is often left out of the next one minutes later. A sweep that did
+    not complete says nothing about the listings it did not reach.
 """
 
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 
 import psycopg
 
+from apartments.cleaning import ISRAEL
+
 # Each completed sweep misses 1 to 2.5% of the listings that are really there, often the same
-# ones twice. Replayed on 12 runs (2026-10-20): two misses gave 48 false "gone" calls that
-# came back, three gave 31, four gave 17. Ariel chose four; the gone date is the first miss.
-MISSES_TO_GONE = 4
+# ones twice. Replayed on 70 completed sweeps over 62 days (2026-12-13), the share of "gone"
+# calls that came back: two days 11.6%, three 7.6%, four 6.2%, five 5.4%. Ariel chose four.
+MISSED_DAYS_TO_GONE = 4
 
 
 @dataclass(frozen=True)
@@ -48,8 +52,9 @@ class State:
     status: str = "active"
     gone_at: datetime | None = None
     gone_because: str | None = None  # "missing" or "not_found"
-    misses: int = 0
+    missed_days: int = 0
     first_miss: datetime | None = None
+    last_missed_day: date | None = None
     price: int | None = None
 
 
@@ -89,7 +94,7 @@ class Replay:
                     Change(token, run.id, run.started_at, "price", _text(state.price), _text(price))
                 )
                 state.price = price
-            state.misses, state.first_miss = 0, None
+            state.missed_days, state.first_miss, state.last_missed_day = 0, None, None
             if state.status == "gone" and state.gone_because == "missing":
                 self._set(token, run, "active")
 
@@ -102,12 +107,16 @@ class Replay:
                 self._set(token, run, "gone", run.started_at, "not_found")
 
         if run.sweep_completed:
+            day = run.started_at.astimezone(ISRAEL).date()
             for token, state in self.states.items():
                 if token in run.prices or state.status != "active":
                     continue
-                state.misses += 1
+                if state.last_missed_day == day:
+                    continue
+                state.missed_days += 1
+                state.last_missed_day = day
                 state.first_miss = state.first_miss or run.started_at
-                if state.misses >= MISSES_TO_GONE:
+                if state.missed_days >= MISSED_DAYS_TO_GONE:
                     self._set(token, run, "gone", state.first_miss, "missing")
 
 

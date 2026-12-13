@@ -38,7 +38,7 @@ A run does five things:
 2. Records a sighting for every listing, and a new raw version of any entry that changed.
 3. Loads the own page of each listing that is new or whose price changed.
 4. Rebuilds the `listings` table.
-5. Marks a listing as gone when its page answers "not found", or when it was missing from four completed sweeps in a row (`MISSES_TO_GONE` in `history.py`).
+5. Marks a listing as gone when its page answers "not found", or when it was missing on four separate days with no sighting between (`MISSED_DAYS_TO_GONE` in `history.py`).
 
 Then the job computes walking times for new listings (if Valhalla is running) and embeddings of their descriptions, reviews the fair-price model once a week, and refreshes every flat's estimate.
 

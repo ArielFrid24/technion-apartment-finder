@@ -2,9 +2,9 @@
 
 from datetime import UTC, datetime, timedelta
 
-from apartments.history import MISSES_TO_GONE, Run, replay
+from apartments.history import MISSED_DAYS_TO_GONE, Run, replay
 
-N = MISSES_TO_GONE
+N = MISSED_DAYS_TO_GONE
 
 DAY_1 = datetime(2030, 1, 1, 12, tzinfo=UTC)
 
@@ -36,6 +36,28 @@ def test_missing_from_enough_completed_sweeps_is_gone_from_the_first():
 def test_one_miss_fewer_is_not_yet_gone():
     result = replay([run(1, {"b": 1}), *missed(2, N - 1)])
     assert status(result, "b") == ("active", None)
+
+
+def test_several_sweeps_on_one_day_count_once():
+    # Three sweeps within 15 minutes are one day's evidence, not three
+    same_day = [
+        Run(100 + i, day(N) + timedelta(minutes=5 * i), True, {}, frozenset(), frozenset())
+        for i in range(1, 4)
+    ]
+    runs = [run(1, {"b": 1}), *missed(2, N - 1), *same_day]
+    assert status(replay(runs), "b") == ("active", None)
+    assert status(replay([*runs, run(N + 1, {})]), "b") == ("gone", day(2))
+
+
+def test_days_are_counted_in_israel_time():
+    # 21:00 and 23:00 UTC are one date in UTC but two in Israel
+    late = datetime(2030, 1, N, 21, tzinfo=UTC)
+    sweeps = [
+        Run(100 + i, late + timedelta(hours=2 * i), True, {}, frozenset(), frozenset())
+        for i in range(2)
+    ]
+    runs = [run(1, {"b": 1}), *missed(2, N - 2), *sweeps]
+    assert status(replay(runs), "b") == ("gone", day(2))
 
 
 def test_a_sweep_that_did_not_complete_is_not_a_miss():

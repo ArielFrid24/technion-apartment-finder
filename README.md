@@ -26,8 +26,8 @@ A map of rental flats around the Technion in Haifa and Nesher, with an assistant
 | Agent, search forms read exactly right (34 cases, 3 runs each) | Haiku 96.1%, Sonnet 83.3%: paired difference +12.7 points (95% interval +3.9 to +23.5), at a sixteenth of the cost. After two measured prompt fixes, Haiku 97.1% |
 | Agent cost and speed | about $0.001 and 7 seconds a request on Haiku |
 | Search by meaning against key words (165 human judgements) | Key words at least as precise on these ads; hybrid search is used. The judged set turned out too easy to rank the methods, which is written up as a limit |
-| Listings that left the market, wrongly called gone | 4% with the rule of four missed daily sweeps, against 8% with two (measured by replaying the history) |
-| Tests | 352 for the pipeline and the backend, run on every push |
+| Listings that left the market, wrongly called gone | 6% with the rule of four missed days, against 12% with two (counted as those that later came back, replaying 62 days of history) |
+| Tests | Over 350 for the pipeline and the backend, run on every push |
 
 How each number was measured, and its limits, are in [INTERVIEW_NOTES.md](INTERVIEW_NOTES.md).
 

@@ -12,12 +12,12 @@ import pytest
 
 from apartments.collection import run_collection
 from apartments.db import connect
-from apartments.history import MISSES_TO_GONE, update_history
+from apartments.history import MISSED_DAYS_TO_GONE, update_history
 from apartments.sources import StoppedBySource, UnknownPageShape
 from apartments.sources.demo import FORMAT
 
 SOURCE = "test_collection"
-N = MISSES_TO_GONE
+N = MISSED_DAYS_TO_GONE
 DAY_1 = datetime(2030, 1, 1, 12, tzinfo=UTC)
 
 

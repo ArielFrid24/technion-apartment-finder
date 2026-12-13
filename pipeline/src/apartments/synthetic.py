@@ -38,14 +38,14 @@ from apartments.db import connect
 from apartments.enrich import walk_areas
 from apartments.enrich.embeddings import compute_embeddings
 from apartments.enrich.walking import RoutingUnavailable, compute_walks
-from apartments.history import MISSES_TO_GONE
+from apartments.history import MISSED_DAYS_TO_GONE
 from apartments.migrate import migrate
 from apartments.sources.demo import FORMAT
 
 SOURCE = "demo"
 DEFAULT_DATABASE = "apartments_demo"
 LISTINGS = 400
-DAYS = MISSES_TO_GONE + 4  # enough runs for listings to leave by the gone rule
+DAYS = MISSED_DAYS_TO_GONE + 4  # enough runs for listings to leave by the gone rule
 # What changes from one day to the next
 LEAVE_PER_DAY = 0.03
 ARRIVE_PER_DAY = 0.03
