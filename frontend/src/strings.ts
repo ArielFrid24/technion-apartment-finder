@@ -204,7 +204,7 @@ const en = {
     rental_types: { whole: 'whole flat', room: 'a room' } as Record<string, string>,
     advertiser_types: { private: 'private advertiser', agency: 'agency' } as Record<string, string>,
   },
-  tabDeck: 'Pick',
+  tabDeck: 'RooMate',
   deck: {
     setupTitle: 'What are you looking for?',
     setupHelp:
@@ -237,6 +237,7 @@ const en = {
       size: (sqm: number) => `Roomy: ${sqm} m²`,
       deal: 'Cheaper than similar flats',
       features: (names: string) => `Has ${names}`,
+      area: (name: string) => `In ${name}, like flats you kept`,
     },
     possibleNote: (what: string) => `The ad does not say: ${what}`,
     empty: 'No flats left for these must-haves. Loosen them, or look at your shortlist.',
@@ -247,6 +248,21 @@ const en = {
     notePlaceholder: 'Called? Viewing on…?',
     remove: 'Remove',
     saveFailed: 'Could not save. Try again.',
+    learnedFrom: (n: string) => `Learning from ${n} swipes`,
+    exploring: 'A bit different from the others, to learn what you like',
+    nearMiss: {
+      price: (amount: string) => `Just over your rent limit, by ${amount}`,
+      walk: (minutes: number) => `Just past your walk limit, by ${minutes} min`,
+      rooms: (rooms: number) => `Just outside your rooms limit, by ${rooms}`,
+    },
+    whyNot: 'Why not? (optional)',
+    leftReasons: {
+      price: 'Price',
+      location: 'Location',
+      size: 'Size',
+      looks: 'Looks',
+      other: 'Other',
+    } as Record<string, string>,
   },
 }
 
@@ -427,7 +443,7 @@ const he: typeof en = {
     rental_types: { whole: 'דירה שלמה', room: 'חדר' },
     advertiser_types: { private: 'מפרסם פרטי', agency: 'תיווך' },
   },
-  tabDeck: 'בחירה',
+  tabDeck: 'RooMate',
   deck: {
     setupTitle: 'מה מחפשים?',
     setupHelp:
@@ -460,6 +476,7 @@ const he: typeof en = {
       size: (sqm) => `מרווחת: ${sqm} מ״ר`,
       deal: 'זולה מדירות דומות',
       features: (names) => `יש ${names}`,
+      area: (name) => `ב${name}, כמו דירות ששמרת`,
     },
     possibleNote: (what) => `המודעה לא מציינת: ${what}`,
     empty: 'לא נשארו דירות עם תנאי החובה האלה. אפשר להקל בהם, או לעבור לדירות השמורות.',
@@ -470,6 +487,21 @@ const he: typeof en = {
     notePlaceholder: 'התקשרתי? צפייה ב…?',
     remove: 'להסיר',
     saveFailed: 'לא נשמר. נסו שוב.',
+    learnedFrom: (n) => `לומד מ־${n} החלקות`,
+    exploring: 'קצת שונה מהשאר, כדי ללמוד מה אוהבים',
+    nearMiss: {
+      price: (amount) => `קצת מעל תקרת המחיר, ב־${amount}`,
+      walk: (minutes) => `קצת מעבר למגבלת ההליכה, ב־${minutes} דק׳`,
+      rooms: (rooms) => `קצת מחוץ למגבלת החדרים, ב־${rooms}`,
+    },
+    whyNot: 'למה לא? (לא חובה)',
+    leftReasons: {
+      price: 'מחיר',
+      location: 'מיקום',
+      size: 'גודל',
+      looks: 'מראה',
+      other: 'אחר',
+    },
   },
 }
 

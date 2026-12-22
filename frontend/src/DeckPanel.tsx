@@ -9,8 +9,10 @@ import type {
   DeckCard,
   DeckRequest,
   FeatureName,
+  LeftReason,
   ListingPoint,
   ListingPoints,
+  NearMiss,
   Priorities,
   ShortlistItem,
 } from './api'
@@ -25,7 +27,9 @@ import { toSearchForm } from './useFilteredSearch'
 const PRICES = [2000, 2500, 3000, 3500, 4000, 5000]
 const WALKS = [10, 15, 20, 30]
 const FIRST_FEATURES = 8
-const BATCH = 10
+// Few at a time: the deck is asked again after every swipe, so each swipe counts at once
+const BATCH = 5
+const LEFT_REASONS: LeftReason[] = ['price', 'location', 'size', 'looks', 'other']
 // How far a card must be dragged, in pixels, to count as a swipe
 const SWIPE_DISTANCE = 90
 const STORAGE_KEY = 'deck-preferences'
@@ -301,7 +305,36 @@ function Cards({
   const [done, setDone] = useState<{ swipeId: number; card: DeckCard; right: boolean }[]>([])
   const [error, setError] = useState<string | null>(null)
   const [drag, setDrag] = useState<{ startX: number; dx: number } | null>(null)
+  const [learnedFrom, setLearnedFrom] = useState(0)
+  // The left swipe just made, to ask why (optional)
+  const [askWhy, setAskWhy] = useState<number | null>(null)
   const busy = useRef(false)
+  // Swiped in this session: a fresh deck that was asked for before a swipe was saved may
+  // still hold it
+  const swipedHere = useRef(new Set<number>())
+
+  /** A fresh deck after a swipe, keeping the card on screen where it is. */
+  function refresh() {
+    fetchDeck(request)
+      .then((deck) => {
+        setLearnedFrom(deck.learned_from)
+        setCards((list) => {
+          const head = list[0]
+          // The backend cannot see the card on screen: a near miss showing already is the
+          // one for now, so the deck's next near miss waits until it has been swiped
+          const rest = deck.cards.filter(
+            (c) =>
+              c.id !== head?.id &&
+              !swipedHere.current.has(c.id) &&
+              !(head?.near_miss && c.near_miss),
+          )
+          return head ? [head, ...rest] : rest
+        })
+        setLoad({ status: 'ready', pool: deck.pool_size })
+      })
+      // The cards already queued are still good; the next swipe asks again
+      .catch(() => {})
+  }
 
   const needMore = load.status === 'ready' && cards.length === 0 && load.pool > 0
   useEffect(() => {
@@ -310,8 +343,9 @@ function Cards({
     fetchDeck(request)
       .then((deck) => {
         if (!current) return
-        setCards(deck.cards)
+        setCards(deck.cards.filter((c) => !swipedHere.current.has(c.id)))
         setPolicy(deck.policy)
+        setLearnedFrom(deck.learned_from)
         setLoad({ status: 'ready', pool: deck.cards.length ? deck.pool_size : 0 })
       })
       .catch(() => current && setLoad({ status: 'failed' }))
@@ -333,6 +367,8 @@ function Cards({
     if (!card || busy.current || load.status !== 'ready') return
     busy.current = true
     setError(null)
+    setAskWhy(null)
+    swipedHere.current.add(card.id)
     const pool = load.pool
     setCards(cards.slice(1))
     setLoad({ status: 'ready', pool: pool - 1 })
@@ -343,14 +379,19 @@ function Cards({
       score: card.score,
       deck_rank: card.rank,
       pool_size: pool,
+      propensity: card.propensity,
+      near_miss: card.near_miss,
       preferences: request,
     })
       .then(({ id }) => {
         setDone((list) => [...list, { swipeId: id, card, right: decision === 'right' }])
         if (decision === 'right') onShortlist(1)
+        else setAskWhy(id)
+        refresh()
       })
       .catch(() => {
         // Not saved: the card comes back, so nothing is lost silently
+        swipedHere.current.delete(card.id)
         setCards((list) => [card, ...list])
         setLoad({ status: 'ready', pool })
         setError(t.deck.saveFailed)
@@ -365,8 +406,10 @@ function Cards({
     if (!last || busy.current || load.status !== 'ready') return
     busy.current = true
     setError(null)
+    setAskWhy(null)
     undoSwipe(last.swipeId)
       .then(() => {
+        swipedHere.current.delete(last.card.id)
         setDone((list) => list.slice(0, -1))
         setCards((list) => [last.card, ...list])
         setLoad((state) => (state.status === 'ready' ? { ...state, pool: state.pool + 1 } : state))
@@ -376,6 +419,13 @@ function Cards({
       .finally(() => {
         busy.current = false
       })
+  }
+
+  function giveReason(swipeId: number, reason: LeftReason) {
+    setAskWhy(null)
+    editSwipe(swipeId, { reason })
+      .then(refresh)
+      .catch(() => setError(t.deck.saveFailed))
   }
 
   // The keys, while this tab is showing and no field has the focus
@@ -464,6 +514,7 @@ function Cards({
     <>
       <div className="results-bar">
         <span>{t.deck.left(formatCount(load.pool))}</span>
+        {learnedFrom > 0 && <span>{t.deck.learnedFrom(formatCount(learnedFrom))}</span>}
       </div>
       <div
         className={`deck-card${drag ? ' deck-card-dragging' : ''}${leaning ? ` deck-card-${leaning}` : ''}`}
@@ -488,6 +539,10 @@ function Cards({
               .filter(Boolean)
               .join(' · ')}
           </div>
+          {card.near_miss && <div className="deck-near-miss">{nearMissText(card.near_miss)}</div>}
+          {card.exploring && !card.near_miss && (
+            <div className="deck-exploring">{t.deck.exploring}</div>
+          )}
           {card.reasons.length > 0 && (
             <ul className="deck-reasons" aria-label={t.deck.why}>
               {card.reasons.map((reason) => (
@@ -504,6 +559,16 @@ function Cards({
         </div>
       </div>
       {controls}
+      {askWhy !== null && (
+        <div className="deck-why" role="group" aria-label={t.deck.whyNot}>
+          <span>{t.deck.whyNot}</span>
+          {LEFT_REASONS.map((reason) => (
+            <button key={reason} className="chip" onClick={() => giveReason(askWhy, reason)}>
+              {t.deck.leftReasons[reason]}
+            </button>
+          ))}
+        </div>
+      )}
       {error && (
         <p className="deck-error" role="alert">
           {error}
@@ -530,6 +595,19 @@ function reasonText(
       return t.deck.reasons.deal
     case 'features':
       return t.deck.reasons.features(reason.features.map(label).join(', '))
+    case 'area':
+      return t.deck.reasons.area(reason.area ?? '')
+  }
+}
+
+function nearMissText(miss: NearMiss): string {
+  switch (miss.limit) {
+    case 'price':
+      return t.deck.nearMiss.price(formatPrice(miss.by))
+    case 'walk':
+      return t.deck.nearMiss.walk(Math.round(miss.by))
+    case 'rooms':
+      return t.deck.nearMiss.rooms(miss.by)
   }
 }
 

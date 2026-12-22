@@ -1,8 +1,4 @@
-"""The swipe deck: flats one at a time, best first, to swipe right (shortlist) or left.
-
-Stage 1 orders the deck by a fixed score from the person's preferences; nothing is learnt
-from the swipes yet, but every swipe is stored with how the card was chosen, so that a
-learning order can later be judged against this one on the same swipes.
+"""The swipe deck: flats one at a time, to swipe right (shortlist) or left.
 
 Two kinds of preference:
   - must-haves are the search form (search.py): a flat that fails one never appears, and a
@@ -11,12 +7,20 @@ Two kinds of preference:
     price, a shorter walk, a bigger flat, a price below the fair-price estimate, and the
     nice-to-have features.
 
-Each priority becomes a goodness between 0 and 1, measured against the other flats in the
-deck: the share of them this flat beats. Shekels, minutes and square metres then compare
-without choosing units, and one flat far off the scale cannot swamp the rest. A value the ad
-does not give counts as average (0.5), neither rewarded nor punished. The features' goodness
-is the share of the nice-to-haves the ad states. The score is the mean of the goodnesses,
-weighted by the priorities.
+Two orders ("policies"):
+  - learning (thompson-1, the default): a model of the person's taste, started from the form
+    and updated from every swipe, chooses each card by Thompson sampling (deck_model.py). It
+    sees every feature, area and property type, not only those in the form, so it can find
+    tastes the person never stated. About one card in ten is a near miss: a flat just outside
+    one must-have (up to 10% over the rent limit, 5 more minutes' walk, or half a room),
+    labelled as such, to learn whether a limit is firmer than it needs to be.
+  - fixed (fixed-1, stage 1): the priorities' weighted mean of each aspect's goodness, the
+    share of the other flats in the deck this one beats. Kept as the baseline the learning
+    has to beat.
+
+Every swipe is stored with how its card was chosen (the policy, the score, the chance the
+policy had of picking it, whether it was a near miss), so policies can be compared on the
+swipes already made.
 
 Nothing here names a feature: the nice-to-haves are checked against the vocabulary in the
 database, as the search form's features are.
@@ -26,20 +30,38 @@ from bisect import bisect_left, bisect_right
 from datetime import datetime
 from typing import Literal
 
+import numpy as np
 import psycopg
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field, field_validator
 
-from apartments_api.search import SearchError, SearchRequest, _unique, run_search
+from apartments_api import deck_model as model
+from apartments_api.search import (
+    Found,
+    Range,
+    SearchError,
+    SearchRequest,
+    Walk,
+    _unique,
+    run_search,
+)
 
-POLICY = "fixed-1"
+FIXED = "fixed-1"
+LEARNING = "thompson-1"
 # The cleaning step's flag for a price under 500 a room (pipeline/src/apartments/cleaning.py)
 PER_ROOM_FLAG = "price_per_room_low"
 # A priority's goodness must be at least this for it to be given as a reason for the card
 REASON_AT_LEAST = 0.6
+# A learnt contribution must add at least this much log-odds to be given as a reason
+CONTRIBUTION_AT_LEAST = 0.25
 MAX_REASONS = 3
+# One near miss in this many cards, and how far outside a limit it may be
+NEAR_MISS_EVERY = 10
+NEAR_PRICE = 0.10
+NEAR_WALK_MINUTES = 5
+NEAR_ROOMS = 0.5
 
-Aspect = Literal["price", "walk", "size", "deal", "features"]
+Aspect = Literal["price", "walk", "size", "deal", "features", "area"]
 
 
 class Priorities(BaseModel):
@@ -57,17 +79,29 @@ class DeckRequest(BaseModel):
     priorities: Priorities = Field(default_factory=Priorities)
     nice_to_have: list[str] = Field(default_factory=list, max_length=30)
     count: int = Field(10, ge=1, le=50)
+    policy: Literal["learning", "fixed"] = "learning"
 
     drop_repeats = field_validator("nice_to_have")(staticmethod(_unique))
 
 
 class Reason(BaseModel):
-    """One aspect the card does well on: why it is shown."""
+    """Something the card does well on: why it is shown."""
 
     aspect: Aspect
+    # For the fixed order the aspect's goodness (0.6 to 1); for the learning one, how much it
+    # adds to the model's expectation, in log-odds
     goodness: float
-    # For the features aspect: the nice-to-haves the ad states
+    # For the features aspect: the features meant
     features: list[str] = []
+    # For the area aspect: its name
+    area: str | None = None
+
+
+class NearMiss(BaseModel):
+    """The one must-have this flat is just outside, and by how much."""
+
+    limit: Literal["price", "walk", "rooms"]
+    by: float
 
 
 class Card(BaseModel):
@@ -77,6 +111,11 @@ class Card(BaseModel):
     score: float
     rank: int
     reasons: list[Reason]
+    # The chance the policy had of picking this card at its turn; 1 for the fixed order
+    propensity: float = 1.0
+    # Shown to learn rather than because it is thought best
+    exploring: bool = False
+    near_miss: NearMiss | None = None
 
 
 class Deck(BaseModel):
@@ -84,6 +123,8 @@ class Deck(BaseModel):
     # Flats that pass the must-haves and have not been swiped yet
     pool_size: int
     swiped: int
+    # The swipes the learning order learnt from; 0 for the fixed order
+    learned_from: int = 0
     cards: list[Card]
 
 
@@ -114,6 +155,24 @@ def _check_features(conn: psycopg.Connection, names: list[str]) -> None:
         raise SearchError("nice_to_have", "unknown names", unknown, sorted(known))
 
 
+def _passing(conn: psycopg.Connection, form: SearchRequest) -> list[Found]:
+    # Every flat that passes: the form's own limit (at most 2,000, for the agent) does not
+    # apply here, and model_copy does not re-check it
+    return run_search(conn, form.model_copy(update={"limit": 1_000_000})).listings
+
+
+def build_deck(
+    conn: psycopg.Connection, request: DeckRequest, rng: np.random.Generator | None = None
+) -> Deck:
+    """The next cards: flats passing the must-haves that have not been swiped yet."""
+    _check_features(conn, request.nice_to_have)
+    swiped = {row["listing_id"] for row in conn.execute("SELECT listing_id FROM swipes")}
+    pool = [f for f in _passing(conn, request.must) if f.id not in swiped]
+    if request.policy == "fixed":
+        return _fixed_deck(conn, request, pool, len(swiped))
+    return _learning_deck(conn, request, pool, swiped, rng or np.random.default_rng())
+
+
 ASPECTS = """
     SELECT l.id, l.features, l.quality_flags, p.mid
     FROM listings l
@@ -122,16 +181,10 @@ ASPECTS = """
 """
 
 
-def build_deck(conn: psycopg.Connection, request: DeckRequest) -> Deck:
-    """The next cards: flats passing the must-haves, not yet swiped, best score first."""
-    _check_features(conn, request.nice_to_have)
-    # Every flat that passes: the form's own limit (at most 2,000, for the agent) does not
-    # apply here, and model_copy does not re-check it
-    every = request.must.model_copy(update={"limit": 1_000_000})
-    found = run_search(conn, every).listings
-    swiped = {row["listing_id"] for row in conn.execute("SELECT listing_id FROM swipes")}
-    pool = [listing for listing in found if listing.id not in swiped]
-
+def _fixed_deck(
+    conn: psycopg.Connection, request: DeckRequest, pool: list[Found], swiped: int
+) -> Deck:
+    """Stage 1: the priorities' weighted mean of each aspect's goodness, best first."""
     extra = {row["id"]: row for row in conn.execute(ASPECTS, ([f.id for f in pool],))}
     # A price that is probably one roommate's share says nothing about the flat's rent, so it
     # counts as unknown rather than as a bargain
@@ -146,7 +199,7 @@ def build_deck(conn: psycopg.Connection, request: DeckRequest) -> Deck:
         [key for key in request.nice_to_have if extra[f.id]["features"].get(key) is True]
         for f in pool
     ]
-    good: dict[Aspect, list[float]] = {
+    good: dict[str, list[float]] = {
         "price": goodness(prices, higher_is_better=False),
         "walk": goodness([f.walk_minutes for f in pool], higher_is_better=False),
         "size": goodness([f.size_sqm for f in pool], higher_is_better=True),
@@ -163,16 +216,14 @@ def build_deck(conn: psycopg.Connection, request: DeckRequest) -> Deck:
 
     scored = []
     for i, listing in enumerate(pool):
-        score = (
-            sum(weights[a] * good[a][i] for a in good) / total if total else 0.5  # type: ignore[index]
-        )
+        score = sum(weights[a] * good[a][i] for a in good) / total if total else 0.5
         strengths = sorted(
-            (a for a in good if weights[a] and good[a][i] >= REASON_AT_LEAST),  # type: ignore[index]
+            (a for a in good if weights[a] and good[a][i] >= REASON_AT_LEAST),
             key=lambda a: -weights[a] * (good[a][i] - 0.5),
         )[:MAX_REASONS]
         reasons = [
             Reason(
-                aspect=a,
+                aspect=a,  # type: ignore[arg-type]
                 goodness=round(good[a][i], 3),
                 features=stated[i] if a == "features" else [],
             )
@@ -193,7 +244,200 @@ def build_deck(conn: psycopg.Connection, request: DeckRequest) -> Deck:
         )
         for rank, (listing, score, reasons) in enumerate(scored[: request.count], start=1)
     ]
-    return Deck(policy=POLICY, pool_size=len(pool), swiped=len(swiped), cards=cards)
+    return Deck(policy=FIXED, pool_size=len(pool), swiped=swiped, cards=cards)
+
+
+FLATS = """
+    SELECT l.id, l.price, l.size_sqm, l.features, l.quality_flags, l.neighborhood,
+           l.property_type, jsonb_array_length(coalesce(l.image_urls, '[]'::jsonb)) AS photos,
+           l.status = 'active' AS active, p.mid,
+           (SELECT min(w.walk_minutes)::float FROM listing_walks w
+            WHERE w.listing_id = l.id) AS walk
+    FROM listings l
+    LEFT JOIN price_estimates p ON p.listing_id = l.id
+    WHERE l.status = 'active' OR l.id IN (SELECT listing_id FROM swipes)
+"""
+
+
+def _flat(row: dict) -> model.Flat:
+    # A price that is probably one roommate's share says nothing about the flat's rent
+    price = None if PER_ROOM_FLAG in row["quality_flags"] else row["price"] or None
+    return model.Flat(
+        id=row["id"],
+        price=price,
+        walk=row["walk"],
+        size=row["size_sqm"],
+        premium=price / row["mid"] - 1 if price and row["mid"] else None,
+        features=frozenset(key for key, value in row["features"].items() if value is True),
+        area=row["neighborhood"],
+        property_type=row["property_type"],
+        photos=row["photos"],
+    )
+
+
+def _near_misses(
+    conn: psycopg.Connection, must: SearchRequest, passing: set[int], swiped: set[int]
+) -> dict[int, tuple[Found, NearMiss]]:
+    """Flats just outside exactly one of the rent, walk and rooms limits, and by how much."""
+    relaxed: dict = {}
+    if must.price and must.price.max is not None:
+        relaxed["price"] = Range(min=must.price.min, max=must.price.max * (1 + NEAR_PRICE))
+    if must.walk:
+        relaxed["walk"] = Walk(
+            group_key=must.walk.group_key, max_minutes=must.walk.max_minutes + NEAR_WALK_MINUTES
+        )
+    if must.rooms:
+        relaxed["rooms"] = Range(
+            min=None if must.rooms.min is None else must.rooms.min - NEAR_ROOMS,
+            max=None if must.rooms.max is None else must.rooms.max + NEAR_ROOMS,
+        )
+    if not relaxed:
+        return {}
+    found = {}
+    for flat in _passing(conn, must.model_copy(update=relaxed)):
+        if flat.id in passing or flat.id in swiped:
+            continue
+        broken = []
+        if "price" in relaxed and flat.price is not None and flat.price > must.price.max:  # type: ignore[union-attr,operator]
+            broken.append(NearMiss(limit="price", by=flat.price - must.price.max))  # type: ignore[union-attr,operator]
+        if "walk" in relaxed and flat.walk_minutes is not None:
+            if flat.walk_minutes > must.walk.max_minutes:  # type: ignore[union-attr]
+                broken.append(
+                    NearMiss(limit="walk", by=round(flat.walk_minutes - must.walk.max_minutes, 1))  # type: ignore[union-attr]
+                )
+        if "rooms" in relaxed and flat.rooms is not None and must.rooms:
+            if must.rooms.min is not None and flat.rooms < must.rooms.min:
+                broken.append(NearMiss(limit="rooms", by=must.rooms.min - flat.rooms))
+            if must.rooms.max is not None and flat.rooms > must.rooms.max:
+                broken.append(NearMiss(limit="rooms", by=flat.rooms - must.rooms.max))
+        # Outside two limits at once, or by something else the relaxed form does not see
+        if len(broken) == 1 and flat.status == "match":
+            found[flat.id] = (flat, broken[0])
+    return found
+
+
+def _near_miss_slot(conn: psycopg.Connection, count: int) -> int | None:
+    """Where in this batch the next near miss goes: about one card in NEAR_MISS_EVERY."""
+    since = 0
+    for row in conn.execute("SELECT near_miss FROM swipes ORDER BY swiped_at DESC, id DESC"):
+        if row["near_miss"] is not None:
+            break
+        since += 1
+    slot = max(0, NEAR_MISS_EVERY - 1 - since)
+    return slot if slot < count else None
+
+
+def _learnt_reasons(space: model.Space, belief: model.Gaussian, row: np.ndarray) -> list[Reason]:
+    parts = model.contributions(space, belief, row)
+    reasons: list[tuple[float, Reason]] = []
+    features = [
+        (value, name.removeprefix("feature:"))
+        for name, value in parts.items()
+        if name.startswith("feature:") and value >= CONTRIBUTION_AT_LEAST
+    ]
+    if features:
+        features.sort(reverse=True)
+        reasons.append(
+            (
+                sum(v for v, _ in features),
+                Reason(
+                    aspect="features",
+                    goodness=round(sum(v for v, _ in features), 3),
+                    features=[k for _, k in features[:3]],
+                ),
+            )
+        )
+    for name, value in parts.items():
+        if value < CONTRIBUTION_AT_LEAST:
+            continue
+        if name.startswith("aspect:"):
+            aspect = name.removeprefix("aspect:")
+            reasons.append((value, Reason(aspect=aspect, goodness=round(value, 3))))  # type: ignore[arg-type]
+        elif name.startswith("area:"):
+            area = name.removeprefix("area:")
+            reasons.append((value, Reason(aspect="area", goodness=round(value, 3), area=area)))
+    reasons.sort(key=lambda item: -item[0])
+    return [reason for _, reason in reasons[:MAX_REASONS]]
+
+
+def _learning_deck(
+    conn: psycopg.Connection,
+    request: DeckRequest,
+    pool: list[Found],
+    swiped: set[int],
+    rng: np.random.Generator,
+) -> Deck:
+    """The learning order: Thompson sampling from a taste model fitted to every swipe."""
+    rows = {row["id"]: row for row in conn.execute(FLATS)}
+    flats = {flat_id: _flat(row) for flat_id, row in rows.items()}
+    vocabulary = [row["key"] for row in conn.execute("SELECT key FROM features")]
+    space = model.Space.from_flats(
+        (flats[i] for i, row in rows.items() if row["active"]), vocabulary
+    )
+    history = [
+        model.Swiped(flats[s["listing_id"]], s["decision"] == "right", s["reason"])
+        for s in conn.execute("SELECT listing_id, decision, reason FROM swipes ORDER BY id")
+        if s["listing_id"] in flats
+    ]
+    start = model.prior(space, request.priorities.model_dump(), request.nice_to_have)
+    belief = model.fit(start, *model.observations(space, history))
+
+    near = _near_misses(conn, request.must, {f.id for f in pool}, swiped)
+    near_slot = _near_miss_slot(conn, request.count) if near else None
+    # Flats known to pass every must-have are chosen from first, as in the search
+    matches = [f for f in pool if f.status == "match"]
+    possible = [f for f in pool if f.status == "possible"]
+    groups = [matches, possible]
+    xs = [space.design([flats[f.id] for f in group]) for group in groups]
+    near_list = list(near.values())
+    near_x = space.design([flats[f.id] for f, _ in near_list]) if near_list else None
+
+    taken: list[set[int]] = [set(), set()]
+    cards: list[Card] = []
+    for slot in range(request.count):
+        if slot == near_slot and near_x is not None:
+            pick = model.thompson(belief, near_x, 1, rng)[0]
+            found, miss = near_list[pick.row]
+            cards.append(_learnt_card(space, belief, near_x[pick.row], found, pick, slot, miss))
+            continue
+        for g, (group, x) in enumerate(zip(groups, xs, strict=True)):
+            if len(taken[g]) < len(group):
+                pick = model.thompson(belief, x, 1, rng, exclude=taken[g])[0]
+                taken[g].add(pick.row)
+                cards.append(_learnt_card(space, belief, x[pick.row], group[pick.row], pick, slot))
+                break
+        else:
+            break
+    return Deck(
+        policy=LEARNING,
+        pool_size=len(pool),
+        swiped=len(swiped),
+        learned_from=len(history),
+        cards=cards,
+    )
+
+
+def _learnt_card(
+    space: model.Space,
+    belief: model.Gaussian,
+    row: np.ndarray,
+    found: Found,
+    pick: model.Pick,
+    slot: int,
+    near_miss: NearMiss | None = None,
+) -> Card:
+    return Card(
+        id=found.id,
+        status=found.status,
+        unknown=found.unknown,
+        # The model's chance of a right swipe, by its current best guess
+        score=round(float(1 / (1 + np.exp(-(row @ belief.mean)))), 4),
+        rank=slot + 1,
+        reasons=_learnt_reasons(space, belief, row),
+        propensity=round(pick.propensity, 4),
+        exploring=pick.exploring,
+        near_miss=near_miss,
+    )
 
 
 LeftReason = Literal["price", "location", "looks", "size", "other"]
@@ -209,6 +453,8 @@ class SwipeIn(BaseModel):
     score: float | None = Field(None, allow_inf_nan=False)
     deck_rank: int | None = None
     pool_size: int | None = None
+    propensity: float | None = Field(None, ge=0, le=1)
+    near_miss: NearMiss | None = None
     preferences: DeckRequest
 
 
@@ -250,7 +496,8 @@ def record_swipe(conn: psycopg.Connection, swipe: SwipeIn) -> int:
         with conn.transaction():
             row = conn.execute(
                 "INSERT INTO swipes (listing_id, decision, reason, policy, score, deck_rank, "
-                "pool_size, preferences) VALUES (%s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
+                "pool_size, propensity, near_miss, preferences) "
+                "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) RETURNING id",
                 (
                     swipe.listing_id,
                     swipe.decision,
@@ -259,6 +506,8 @@ def record_swipe(conn: psycopg.Connection, swipe: SwipeIn) -> int:
                     swipe.score,
                     swipe.deck_rank,
                     swipe.pool_size,
+                    swipe.propensity,
+                    swipe.near_miss and Jsonb(swipe.near_miss.model_dump()),
                     Jsonb(swipe.preferences.model_dump(mode="json")),
                 ),
             ).fetchone()

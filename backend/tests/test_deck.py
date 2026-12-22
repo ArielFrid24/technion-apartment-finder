@@ -4,6 +4,7 @@ As in test_search, everything is added inside a transaction that is rolled back,
 deck is limited to the test city, so the real data and real swipes are left alone.
 """
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 from test_search import CITY, add_listing, conn  # noqa: F401  (conn is a fixture)
@@ -17,7 +18,8 @@ SIZE_ONLY = {"price": 0, "walk": 0, "size": 3, "deal": 0, "features": 0}
 
 
 def deck(conn, priorities=None, **form):  # noqa: F811
-    request = {"must": {"cities": [CITY]}} | form
+    """The fixed order of stage 1: what the learning order is judged against."""
+    request = {"must": {"cities": [CITY]}, "policy": "fixed"} | form
     if priorities:
         request["priorities"] = priorities
     return build_deck(conn, DeckRequest.model_validate(request))
@@ -142,3 +144,62 @@ def test_moving_a_flat_to_the_shortlist_drops_its_left_reason(conn, client):  # 
     row = conn.execute("SELECT decision, reason FROM swipes WHERE id = %s", (swipe_id,)).fetchone()
     assert (row["decision"], row["reason"]) == ("right", None)
     assert client.patch("/api/swipes/999999999", json={"note": "x"}).status_code == 404
+
+
+# The learning order. Each test starts with no swipes at all (inside the rolled-back
+# transaction), so real swipes made on this computer do not change what it learns.
+
+
+@pytest.fixture
+def fresh(conn):  # noqa: F811
+    conn.execute("DELETE FROM swipes")
+    return conn
+
+
+def learning(conn, seed=0, **form):  # noqa: F811
+    request = {"must": {"cities": [CITY]}} | form
+    return build_deck(conn, DeckRequest.model_validate(request), rng=np.random.default_rng(seed))
+
+
+def test_the_learning_order_records_its_chances(fresh, client):
+    for _ in range(5):
+        add_listing(fresh)
+    result = learning(fresh, count=5)
+    assert result.policy == "thompson-1" and result.learned_from == 0
+    assert len({card.id for card in result.cards}) == 5
+    assert all(0 <= card.propensity <= 1 for card in result.cards)
+
+
+def test_swipes_teach_a_taste_the_form_never_stated(fresh, client):
+    with_balcony = [add_listing(fresh, features='{"balcony": true}') for _ in range(6)]
+    without = [add_listing(fresh) for _ in range(6)]
+    for i in range(4):
+        swipe(client, with_balcony[i], "right")
+        swipe(client, without[i], "left")
+    # Nobody asked for a balcony, yet it now comes first, and is given as the reason
+    firsts = [learning(fresh, seed=seed, count=1).cards[0] for seed in range(20)]
+    assert sum(card.id in with_balcony for card in firsts) >= 16
+    reasons = [r for card in firsts for r in card.reasons if r.aspect == "features"]
+    assert reasons and all("balcony" in r.features for r in reasons)
+
+
+def test_a_near_miss_comes_about_once_in_ten_and_says_by_how_much(fresh, client):
+    inside = [add_listing(fresh, price=2500 + i) for i in range(12)]
+    just_over = add_listing(fresh, price=3200)
+    add_listing(fresh, price=3400)  # more than 10% over: never shown
+    form = {"must": {"cities": [CITY], "price": {"max": 3000}}, "count": 10}
+    cards = learning(fresh, **form).cards
+    near = [card for card in cards if card.near_miss]
+    assert [(c.id, c.rank, c.near_miss.limit, c.near_miss.by) for c in near] == [
+        (just_over, 10, "price", 200)
+    ]
+    swipe(client, inside[0], near_miss=None)
+    assert [c.rank for c in learning(fresh, **form).cards if c.near_miss] == [9]
+
+
+def test_a_reason_for_a_left_swipe_is_stored(fresh, client):
+    a = add_listing(fresh)
+    swipe_id = swipe(client, a, "left").json()["id"]
+    assert client.patch(f"/api/swipes/{swipe_id}", json={"reason": "price"}).status_code == 200
+    row = fresh.execute("SELECT reason FROM swipes WHERE id = %s", (swipe_id,)).fetchone()
+    assert row["reason"] == "price"

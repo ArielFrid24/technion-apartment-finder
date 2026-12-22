@@ -1489,6 +1489,36 @@ body,
   font-weight: 600;
 }
 
+/* A card outside one must-have, and one shown to learn: said in words, not only colour */
+.deck-near-miss,
+.deck-exploring {
+  justify-self: start;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.deck-near-miss {
+  background: var(--warn-surface);
+  color: var(--warn-ink);
+}
+
+.deck-exploring {
+  border: 1px dashed var(--control-border);
+  color: var(--ink-soft);
+}
+
+/* After a left swipe: why, in one optional tap */
+.deck-why {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
 .deck-details {
   justify-self: start;
   margin-top: 4px;

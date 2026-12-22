@@ -10,6 +10,7 @@ dependencies = [
     "python-dotenv>=1.0",
     "sentence-transformers>=3.0",
     "anthropic>=1.15.0",
+    "numpy>=1.26",
 ]
 
 [dependency-groups]

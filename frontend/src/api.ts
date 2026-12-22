@@ -246,10 +246,18 @@ export async function searchListings(
 
 /** Why the deck shows a card: an aspect it does well on, from 0.6 (good) to 1 (best). */
 export interface DeckReason {
-  aspect: 'price' | 'walk' | 'size' | 'deal' | 'features'
+  aspect: 'price' | 'walk' | 'size' | 'deal' | 'features' | 'area'
   goodness: number
-  /** For the features aspect: the nice-to-haves the ad states */
+  /** For the features aspect: the features meant */
   features: string[]
+  /** For the area aspect: its name */
+  area: string | null
+}
+
+/** The one must-have a card is just outside, and by how much. */
+export interface NearMiss {
+  limit: 'price' | 'walk' | 'rooms'
+  by: number
 }
 
 export interface DeckCard {
@@ -259,12 +267,19 @@ export interface DeckCard {
   score: number
   rank: number
   reasons: DeckReason[]
+  /** The chance the deck's policy had of picking this card at its turn */
+  propensity: number
+  /** Shown to learn the person's taste rather than because it is thought best */
+  exploring: boolean
+  near_miss: NearMiss | null
 }
 
 export interface Deck {
   policy: string
   pool_size: number
   swiped: number
+  /** The swipes the learning order learnt from */
+  learned_from: number
   cards: DeckCard[]
 }
 
@@ -309,6 +324,8 @@ async function sendJson<T>(path: string, method: string, body?: unknown): Promis
   return response.json() as Promise<T>
 }
 
+export type LeftReason = 'price' | 'location' | 'looks' | 'size' | 'other'
+
 export const fetchDeck = (request: DeckRequest) => sendJson<Deck>('/api/deck', 'POST', request)
 
 export const addSwipe = (swipe: {
@@ -318,6 +335,8 @@ export const addSwipe = (swipe: {
   score: number
   deck_rank: number
   pool_size: number
+  propensity: number
+  near_miss: NearMiss | null
   preferences: DeckRequest
 }) => sendJson<{ id: number }>('/api/swipes', 'POST', swipe)
 
@@ -325,7 +344,7 @@ export const undoSwipe = (id: number) => sendJson<{ ok: boolean }>(`/api/swipes/
 
 export const editSwipe = (
   id: number,
-  edit: { decision?: 'right' | 'left'; note?: string | null },
+  edit: { decision?: 'right' | 'left'; reason?: LeftReason; note?: string | null },
 ) => sendJson<{ ok: boolean }>(`/api/swipes/${id}`, 'PATCH', edit)
 
 export const fetchShortlist = (signal?: AbortSignal) =>
