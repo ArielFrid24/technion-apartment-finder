@@ -4,6 +4,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import {
   addSwipe,
   editSwipe,
@@ -656,8 +657,14 @@ function Cards({
   const [profileFor, setProfileFor] = useState<number | null>(null)
   const profileOpen = card != null && profileFor === card.id
   const infoRef = useRef<HTMLButtonElement>(null)
+  // Where the profile opens: over the whole side panel, growing out of the card
+  const profileFrom = useRef<{ host: Element; card: DOMRect } | null>(null)
   function openProfile() {
-    if (card && !flying.current) setProfileFor(card.id)
+    const el = cardRef.current
+    const host = el?.closest('.side')
+    if (!card || !el || !host || flying.current) return
+    profileFrom.current = { host, card: el.getBoundingClientRect() }
+    setProfileFor(card.id)
   }
   function closeProfile() {
     setProfileFor(null)
@@ -1007,19 +1014,23 @@ function Cards({
             )}
           </div>
         </div>
-        {profileOpen && (
-          <DeckProfile
-            // Not the card's own key: siblings sharing a key leave a stale card behind
-            key={`profile-${card.id}`}
-            point={point}
-            images={images}
-            reasons={card.reasons.map((reason) => reasonText(reason, point, label))}
-            label={label}
-            controls={controls}
-            onClose={closeProfile}
-            onMore={() => onSelect(card.id)}
-          />
-        )}
+        {profileOpen &&
+          profileFrom.current &&
+          createPortal(
+            <DeckProfile
+              // Not the card's own key: siblings sharing a key leave a stale card behind
+              key={`profile-${card.id}`}
+              point={point}
+              images={images}
+              reasons={card.reasons.map((reason) => reasonText(reason, point, label))}
+              label={label}
+              controls={controls}
+              onClose={closeProfile}
+              onMore={() => onSelect(card.id)}
+              from={profileFrom.current.card}
+            />,
+            profileFrom.current.host,
+          )}
       </div>
       {askWhy !== null && (
         <div className="deck-why" role="group" aria-label={t.deck.whyNot} ref={whyRef}>

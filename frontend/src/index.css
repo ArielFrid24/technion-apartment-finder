@@ -2237,26 +2237,25 @@ button {
 /* The top card opened into the whole flat: photos large, the facts between them, and the
    buttons on a frosted bar that stays at the bottom while it scrolls */
 .deck-profile {
+  /* Over the whole side panel, tabs included: the flat gets all the room there is */
   position: absolute;
   inset: 0;
-  z-index: 3;
+  z-index: 5;
   overflow-y: auto;
   overscroll-behavior: contain;
-  border-radius: 20px;
   background: var(--surface);
-  box-shadow: var(--shadow);
 }
 
-@media (prefers-reduced-motion: no-preference) {
+/* Without motion it fades in instead of growing out of the card */
+@media (prefers-reduced-motion: reduce) {
   .deck-profile {
-    animation: deck-profile-in 200ms cubic-bezier(0.2, 0.8, 0.3, 1);
+    animation: deck-profile-in 150ms ease-out;
   }
 }
 
 @keyframes deck-profile-in {
   from {
     opacity: 0;
-    transform: translateY(16px);
   }
 }
 
@@ -2264,13 +2263,10 @@ button {
   display: block;
   width: 100%;
   aspect-ratio: 4 / 5;
-  max-height: 70%;
+  /* The price and area show under the first photo without scrolling */
+  max-height: 58%;
   object-fit: cover;
   background: var(--accent-soft);
-}
-
-.deck-profile > .deck-profile-photo:first-of-type {
-  border-radius: 20px 20px 0 0;
 }
 
 .deck-profile-close {

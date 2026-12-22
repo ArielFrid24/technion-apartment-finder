@@ -2,7 +2,7 @@
  * The top card opened into a whole "profile" of the flat, as dating apps open a person's: the
  * photos large, and between them what the flat is, in the order a student would judge it.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { fetchListing } from './api'
 import type { ListingDetail, ListingPoint } from './api'
@@ -10,6 +10,9 @@ import { destinationName, formatDate, formatPrice, formatWalk, propertyTypeLabel
 import { PriceBar } from './ListingPanel'
 import { PerRoomTag } from './RoomsField'
 import { t } from './strings'
+
+const GROW_MS = 320
+const GROW_EASE = 'cubic-bezier(0.2, 0.8, 0.3, 1)'
 
 interface Props {
   point: ListingPoint
@@ -22,6 +25,8 @@ interface Props {
   onClose: () => void
   /** The listing panel beside the map, with everything and the link to the ad */
   onMore: () => void
+  /** Where the card was on screen: the profile grows out of it */
+  from: DOMRect
 }
 
 export default function DeckProfile({
@@ -32,7 +37,28 @@ export default function DeckProfile({
   controls,
   onClose,
   onMore,
+  from,
 }: Props) {
+  const sectionRef = useRef<HTMLElement>(null)
+  // Grows out of the card: it starts cut to the card's box and placed where the card was, then
+  // opens to the whole panel, so the eye sees the card become the profile
+  useLayoutEffect(() => {
+    const el = sectionRef.current
+    if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    const box = el.getBoundingClientRect()
+    const top = from.top - box.top
+    const side = `${Math.max(0, from.left - box.left)}px`
+    const end = `${Math.max(0, box.right - from.right)}px`
+    el.style.transition = 'none'
+    el.style.transform = `translateY(${top}px)`
+    el.style.clipPath = `inset(0 ${end} ${Math.max(0, box.height - from.height)}px ${side} round 20px)`
+    // Reading a size makes the browser apply the start before the transition begins
+    void el.offsetWidth
+    el.style.transition = `transform ${GROW_MS}ms ${GROW_EASE}, clip-path ${GROW_MS}ms ${GROW_EASE}`
+    el.style.transform = ''
+    el.style.clipPath = 'inset(0 0 0 0 round 0px)'
+  }, [from])
+
   const [listing, setListing] = useState<ListingDetail | null>(null)
   const [failed, setFailed] = useState(false)
   const [attempt, setAttempt] = useState(0)
@@ -90,6 +116,7 @@ export default function DeckProfile({
 
   return (
     <section
+      ref={sectionRef}
       className="deck-profile"
       aria-label={t.deck.profile}
       onKeyDown={(event) => {
