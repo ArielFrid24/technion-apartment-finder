@@ -1509,6 +1509,30 @@ body,
   color: var(--ink-soft);
 }
 
+/* After every swipe: what happened, and the way back */
+.deck-undo-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 6px 6px 12px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: #ffffff;
+  font-size: 13px;
+}
+
+.deck-undo-bar button {
+  padding: 5px 12px;
+  border: 1px solid #ffffff;
+  border-radius: 8px;
+  background: transparent;
+  color: #ffffff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
 /* After a left swipe: why, in one optional tap */
 .deck-why {
   display: flex;
@@ -1726,4 +1750,35 @@ body,
     max-height: 62%;
     border-radius: var(--radius) var(--radius) 0 0;
   }
+}
+
+/* What I learned: one card per learnt taste, with what to do about it */
+.deck-learned ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.deck-learned li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.deck-evidence {
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
+
+.deck-learned-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
 }

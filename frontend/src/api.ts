@@ -297,6 +297,33 @@ export interface DeckRequest {
   priorities: Priorities
   nice_to_have: string[]
   count?: number
+  /** Learnt tastes the person said are wrong, by column: they stay where the form put them */
+  ignore?: string[]
+}
+
+/** One thing the swipes say about the person's taste that the form did not. */
+export interface Insight {
+  /** The taste model's column, such as feature:balcony, area:Neve Shaanan or aspect:walk */
+  column: string
+  kind: 'feature' | 'area' | 'type' | 'aspect'
+  key: string
+  direction: 'likes' | 'dislikes' | 'more' | 'less'
+  weight: number
+  sd: number
+  start: number
+  kept_with: number
+  seen_with: number
+  kept_without: number
+  seen_without: number
+  /** For an aspect: the priority the swipes point to */
+  suggested_priority: number | null
+}
+
+export interface Learned {
+  learned_from: number
+  /** How many swipes it takes before anything is said */
+  needed: number
+  insights: Insight[]
 }
 
 export interface ShortlistItem {
@@ -328,6 +355,9 @@ export type LeftReason = 'price' | 'location' | 'looks' | 'size' | 'other'
 
 export const fetchDeck = (request: DeckRequest) => sendJson<Deck>('/api/deck', 'POST', request)
 
+export const fetchLearned = (request: DeckRequest) =>
+  sendJson<Learned>('/api/deck/learned', 'POST', request)
+
 export const addSwipe = (swipe: {
   listing_id: number
   decision: 'right' | 'left'
@@ -346,6 +376,21 @@ export const editSwipe = (
   id: number,
   edit: { decision?: 'right' | 'left'; reason?: LeftReason; note?: string | null },
 ) => sendJson<{ ok: boolean }>(`/api/swipes/${id}`, 'PATCH', edit)
+
+/** The latest swipe, with how its card was chosen, so it can be undone after a reload. */
+export interface LastSwipe {
+  id: number
+  listing_id: number
+  decision: 'right' | 'left'
+  policy: string
+  score: number | null
+  deck_rank: number | null
+  pool_size: number | null
+  propensity: number | null
+  near_miss: NearMiss | null
+}
+
+export const fetchLastSwipe = () => getJson<LastSwipe | null>('/api/swipes/last')
 
 export const fetchShortlist = (signal?: AbortSignal) =>
   getJson<ShortlistItem[]>('/api/shortlist', signal)

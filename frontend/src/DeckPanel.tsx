@@ -4,11 +4,21 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
-import { addSwipe, editSwipe, fetchDeck, fetchShortlist, undoSwipe } from './api'
+import {
+  addSwipe,
+  editSwipe,
+  fetchDeck,
+  fetchLastSwipe,
+  fetchLearned,
+  fetchShortlist,
+  undoSwipe,
+} from './api'
 import type {
   DeckCard,
   DeckRequest,
   FeatureName,
+  Insight,
+  Learned as LearnedResult,
   LeftReason,
   ListingPoint,
   ListingPoints,
@@ -18,7 +28,7 @@ import type {
 } from './api'
 import { NO_FILTERS } from './filters'
 import type { Filters } from './filters'
-import { featureLabel, formatCount, formatPrice } from './format'
+import { featureLabel, formatCount, formatPrice, propertyTypeLabel } from './format'
 import { COLORS } from './mapStyle'
 import { t } from './strings'
 import { PerRoomTag, RoomsField } from './RoomsField'
@@ -38,6 +48,8 @@ interface Preferences {
   must: Filters
   priorities: Priorities
   niceToHave: string[]
+  /** Learnt tastes said to be wrong ("not true"), by the taste model's column */
+  ignore?: string[]
 }
 
 const DEFAULT_PRIORITIES: Priorities = { price: 2, walk: 2, size: 1, deal: 2, features: 1 }
@@ -61,6 +73,7 @@ function toRequest(preferences: Preferences): DeckRequest {
     must: toSearchForm(preferences.must) ?? {},
     priorities: preferences.priorities,
     nice_to_have: preferences.niceToHave,
+    ignore: preferences.ignore ?? [],
     count: BATCH,
   }
 }
@@ -74,7 +87,7 @@ interface Props {
   onHighlight: (ids: number[]) => void
 }
 
-type View = 'setup' | 'deck' | 'shortlist'
+type View = 'setup' | 'deck' | 'learned' | 'shortlist'
 
 export default function DeckPanel({
   listings,
@@ -102,9 +115,14 @@ export default function DeckPanel({
       .catch(() => {})
   }, [])
 
-  function save(next: Preferences) {
+  function keep(next: Preferences) {
     setPreferences(next)
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
+  }
+
+  function save(next: Preferences) {
+    // The setup form knows nothing of corrections: they carry over
+    keep({ ...next, ignore: preferences?.ignore ?? [] })
     setView('deck')
   }
 
@@ -116,11 +134,18 @@ export default function DeckPanel({
             {t.deck.edit}
           </button>
         )}
-        {view === 'shortlist' ? (
+        {view === 'learned' || view === 'shortlist' ? (
           <button className="chip" onClick={() => setView('deck')} disabled={!preferences}>
             {t.deck.backToDeck}
           </button>
         ) : (
+          preferences && (
+            <button className="chip" onClick={() => setView('learned')}>
+              {t.deck.learned}
+            </button>
+          )
+        )}
+        {view !== 'shortlist' && (
           <button className="chip" onClick={() => setView('shortlist')}>
             {t.deck.shortlist(shortlistCount ?? 0)}
           </button>
@@ -141,6 +166,9 @@ export default function DeckPanel({
           onHighlight={onHighlight}
           onShortlist={(change) => setShortlistCount((n) => (n ?? 0) + change)}
         />
+      )}
+      {view === 'learned' && preferences && (
+        <Learned preferences={preferences} label={label} onChange={keep} />
       )}
       {view === 'shortlist' && <Shortlist onSelect={onSelect} onCount={setShortlistCount} />}
     </div>
@@ -312,6 +340,30 @@ function Cards({
   // Swiped in this session: a fresh deck that was asked for before a swipe was saved may
   // still hold it
   const swipedHere = useRef(new Set<number>())
+
+  // The latest swipe from before this page was opened can still be undone
+  useEffect(() => {
+    fetchLastSwipe()
+      .then((last) => {
+        if (!last) return
+        const card: DeckCard = {
+          id: last.listing_id,
+          status: 'match',
+          unknown: [],
+          score: last.score ?? 0,
+          rank: last.deck_rank ?? 0,
+          reasons: [],
+          propensity: last.propensity ?? 1,
+          exploring: false,
+          near_miss: last.near_miss,
+        }
+        swipedHere.current.add(card.id)
+        setDone((list) =>
+          list.length ? list : [{ swipeId: last.id, card, right: last.decision === 'right' }],
+        )
+      })
+      .catch(() => {})
+  }, [])
 
   /** A fresh deck after a swipe, keeping the card on screen where it is. */
   function refresh() {
@@ -559,6 +611,14 @@ function Cards({
         </div>
       </div>
       {controls}
+      {done.length > 0 && (
+        <div className="deck-undo-bar" role="status">
+          <span>{done.at(-1)!.right ? t.deck.kept : t.deck.skipped}</span>
+          <button onClick={undo}>
+            <span aria-hidden="true">↶</span> {t.deck.undo}
+          </button>
+        </div>
+      )}
       {askWhy !== null && (
         <div className="deck-why" role="group" aria-label={t.deck.whyNot}>
           <span>{t.deck.whyNot}</span>
@@ -635,6 +695,128 @@ function Photo({ point }: { point: ListingPoint }) {
         </span>
       )}
     </div>
+  )
+}
+
+/** What the swipes say that the preferences did not, each one to take or to correct. */
+function Learned({
+  preferences,
+  label,
+  onChange,
+}: {
+  preferences: Preferences
+  label: (key: string) => string
+  onChange: (next: Preferences) => void
+}) {
+  const [result, setResult] = useState<LearnedResult | null>(null)
+  const [failed, setFailed] = useState(false)
+  const ignore = preferences.ignore ?? []
+
+  useEffect(() => {
+    let current = true
+    fetchLearned(toRequest(preferences))
+      .then((learned) => {
+        if (!current) return
+        setResult(learned)
+        setFailed(false)
+      })
+      .catch(() => current && setFailed(true))
+    return () => {
+      current = false
+    }
+  }, [preferences])
+
+  function what(insight: Insight): string {
+    if (insight.kind === 'feature') return t.deck.withFeature(label(insight.key))
+    if (insight.kind === 'area') return t.deck.inArea(insight.key)
+    return t.deck.ofType(propertyTypeLabel(insight.key))
+  }
+
+  function addNice(insight: Insight) {
+    onChange({ ...preferences, niceToHave: [...preferences.niceToHave, insight.key] })
+  }
+
+  function takeLevel(insight: Insight) {
+    const aspect = insight.key as keyof Priorities
+    onChange({
+      ...preferences,
+      priorities: { ...preferences.priorities, [aspect]: insight.suggested_priority ?? 0 },
+    })
+  }
+
+  function notTrue(insight: Insight) {
+    onChange({ ...preferences, ignore: [...ignore, insight.column] })
+  }
+
+  if (failed) return <p className="deck-help">{t.deck.failed}</p>
+  if (!result) return null
+  const waiting = result.learned_from < result.needed
+  return (
+    <section className="deck-learned">
+      <h3>{t.deck.learnedTitle}</h3>
+      <p className="deck-help">{t.deck.learnedHelp}</p>
+      {waiting && <p>{t.deck.learnedWait(result.needed - result.learned_from)}</p>}
+      {!waiting && result.insights.length === 0 && (
+        <p>{t.deck.learnedNothing(result.learned_from)}</p>
+      )}
+      <ul>
+        {result.insights.map((insight) => {
+          const aspect = insight.kind === 'aspect'
+          const stated = aspect
+            ? preferences.priorities[insight.key as keyof Priorities]
+            : undefined
+          return (
+            <li key={insight.column}>
+              <strong>
+                {aspect
+                  ? (insight.direction === 'more' ? t.deck.aspectMore : t.deck.aspectLess)(
+                      t.deck.aspects[insight.key],
+                    )
+                  : (insight.direction === 'likes' ? t.deck.likes : t.deck.dislikes)(what(insight))}
+              </strong>
+              <span className="deck-evidence">
+                {aspect
+                  ? t.deck.aspectLevels(
+                      t.deck.levels[stated ?? 0],
+                      t.deck.levels[insight.suggested_priority ?? 0],
+                    )
+                  : t.deck.evidence(
+                      insight.kept_with,
+                      insight.seen_with,
+                      insight.kept_without,
+                      insight.seen_without,
+                    )}
+              </span>
+              <div className="deck-learned-actions">
+                {insight.kind === 'feature' &&
+                  insight.direction === 'likes' &&
+                  !preferences.niceToHave.includes(insight.key) && (
+                    <button className="chip" onClick={() => addNice(insight)}>
+                      {t.deck.addNice}
+                    </button>
+                  )}
+                {aspect && (
+                  <button className="chip" onClick={() => takeLevel(insight)}>
+                    {t.deck.useLevel(t.deck.levels[insight.suggested_priority ?? 0])}
+                  </button>
+                )}
+                <button className="chip" onClick={() => notTrue(insight)}>
+                  {t.deck.notTrue}
+                </button>
+              </div>
+            </li>
+          )
+        })}
+      </ul>
+      {ignore.length > 0 && (
+        <p className="deck-help">
+          {t.deck.corrected(ignore.length)}{' '}
+          <button className="chip" onClick={() => onChange({ ...preferences, ignore: [] })}>
+            {t.deck.restore}
+          </button>
+        </p>
+      )}
+    </section>
   )
 }
 

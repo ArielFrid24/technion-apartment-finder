@@ -30,12 +30,16 @@ from apartments_api.deck import (
     AlreadySwiped,
     Deck,
     DeckRequest,
+    LastSwipe,
+    Learned,
     NoSuchListing,
     ShortlistItem,
     SwipeEdit,
     SwipeIn,
     build_deck,
     edit_swipe,
+    last_swipe,
+    learned,
     record_swipe,
     shortlist,
     undo_swipe,
@@ -279,6 +283,15 @@ def deck(request: DeckRequest, conn: psycopg.Connection = Depends(get_conn)) -> 
         raise HTTPException(status_code=422, detail=e.detail) from e
 
 
+@app.post("/api/deck/learned")
+def deck_learned(request: DeckRequest, conn: psycopg.Connection = Depends(get_conn)) -> Learned:
+    """What the swipes say about the person's taste that their form did not."""
+    try:
+        return learned(conn, request)
+    except SearchError as e:
+        raise HTTPException(status_code=422, detail=e.detail) from e
+
+
 @app.post("/api/swipes", status_code=201)
 def add_swipe(swipe: SwipeIn, conn: psycopg.Connection = Depends(get_log_conn)) -> dict[str, int]:
     """Swipe a flat right (to the shortlist) or left."""
@@ -298,6 +311,12 @@ def change_swipe(
     if not edit_swipe(conn, swipe_id, edit):
         raise HTTPException(status_code=404, detail="No such swipe")
     return {"ok": True}
+
+
+@app.get("/api/swipes/last")
+def get_last_swipe(conn: psycopg.Connection = Depends(get_conn)) -> LastSwipe | None:
+    """The latest swipe, so it can still be undone after the page is reloaded."""
+    return last_swipe(conn)
 
 
 @app.delete("/api/swipes/{swipe_id}")

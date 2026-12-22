@@ -203,3 +203,61 @@ def test_a_reason_for_a_left_swipe_is_stored(fresh, client):
     assert client.patch(f"/api/swipes/{swipe_id}", json={"reason": "price"}).status_code == 200
     row = fresh.execute("SELECT reason FROM swipes WHERE id = %s", (swipe_id,)).fetchone()
     assert row["reason"] == "price"
+
+
+def test_the_last_swipe_can_be_found_again_to_undo_it(fresh, client):
+    assert client.get("/api/swipes/last").json() is None
+    a, b = add_listing(fresh), add_listing(fresh)
+    swipe(client, a, "right")
+    swipe(client, b, "left", deck_rank=3, propensity=0.25)
+    last = client.get("/api/swipes/last").json()
+    assert (last["listing_id"], last["decision"], last["deck_rank"], last["propensity"]) == (
+        b,
+        "left",
+        3,
+        0.25,
+    )
+
+
+def learnt(client, **request):
+    body = {"must": {"cities": [CITY]}} | request
+    return client.post("/api/deck/learned", json=body).json()
+
+
+def test_nothing_is_said_before_enough_swipes(fresh, client):
+    a = add_listing(fresh, features='{"balcony": true}')
+    swipe(client, a)
+    result = learnt(client)
+    assert result["learned_from"] == 1 and result["insights"] == []
+
+
+def test_a_taste_the_swipes_show_is_said_with_its_evidence(fresh, client):
+    with_balcony = [add_listing(fresh, features='{"balcony": true}') for _ in range(6)]
+    without = [add_listing(fresh) for _ in range(6)]
+    for flat in with_balcony:
+        swipe(client, flat, "right")
+    for flat in without:
+        swipe(client, flat, "left")
+    insights = {i["column"]: i for i in learnt(client)["insights"]}
+    balcony = insights["feature:balcony"]
+    assert balcony["direction"] == "likes"
+    assert (balcony["kept_with"], balcony["seen_with"]) == (6, 6)
+    assert (balcony["kept_without"], balcony["seen_without"]) == (0, 6)
+
+
+def test_a_taste_said_to_be_wrong_stays_where_the_form_put_it(fresh, client):
+    with_balcony = [add_listing(fresh, features='{"balcony": true}') for _ in range(6)]
+    without = [add_listing(fresh) for _ in range(6)]
+    for flat in with_balcony:
+        swipe(client, flat, "right")
+    for flat in without:
+        swipe(client, flat, "left")
+    columns = [i["column"] for i in learnt(client, ignore=["feature:balcony"])["insights"]]
+    assert "feature:balcony" not in columns
+    columns = [i["column"] for i in learnt(client, nice_to_have=["balcony"])["insights"]]
+    assert "feature:balcony" not in columns
+
+
+def test_an_unknown_column_cannot_be_ignored(client):
+    response = client.post("/api/deck/learned", json={"ignore": ["balcony"]})
+    assert response.status_code == 422

@@ -80,6 +80,17 @@ class DeckRequest(BaseModel):
     nice_to_have: list[str] = Field(default_factory=list, max_length=30)
     count: int = Field(10, ge=1, le=50)
     policy: Literal["learning", "fixed"] = "learning"
+    # Learnt tastes the person said are wrong, by column (feature:balcony, area:..., aspect:walk):
+    # they stay where the form put them
+    ignore: list[str] = Field(default_factory=list, max_length=200)
+
+    @field_validator("ignore")
+    @classmethod
+    def _columns(cls, names: list[str]) -> list[str]:
+        for name in names:
+            if not name.startswith(("aspect:", "feature:", "area:", "type:", "photos")):
+                raise ValueError(f"not a column of the taste model: {name}")
+        return list(dict.fromkeys(names))
 
     drop_repeats = field_validator("nice_to_have")(staticmethod(_unique))
 
@@ -360,14 +371,9 @@ def _learnt_reasons(space: model.Space, belief: model.Gaussian, row: np.ndarray)
     return [reason for _, reason in reasons[:MAX_REASONS]]
 
 
-def _learning_deck(
-    conn: psycopg.Connection,
-    request: DeckRequest,
-    pool: list[Found],
-    swiped: set[int],
-    rng: np.random.Generator,
-) -> Deck:
-    """The learning order: Thompson sampling from a taste model fitted to every swipe."""
+def _taste(conn: psycopg.Connection, request: DeckRequest):
+    """The taste model fitted to every swipe: its columns, the flats, the swipes, the prior
+    from the form and the posterior."""
     rows = {row["id"]: row for row in conn.execute(FLATS)}
     flats = {flat_id: _flat(row) for flat_id, row in rows.items()}
     vocabulary = [row["key"] for row in conn.execute("SELECT key FROM features")]
@@ -379,8 +385,22 @@ def _learning_deck(
         for s in conn.execute("SELECT listing_id, decision, reason FROM swipes ORDER BY id")
         if s["listing_id"] in flats
     ]
-    start = model.prior(space, request.priorities.model_dump(), request.nice_to_have)
+    start = model.prior(
+        space, request.priorities.model_dump(), request.nice_to_have, request.ignore
+    )
     belief = model.fit(start, *model.observations(space, history))
+    return space, flats, history, start, belief
+
+
+def _learning_deck(
+    conn: psycopg.Connection,
+    request: DeckRequest,
+    pool: list[Found],
+    swiped: set[int],
+    rng: np.random.Generator,
+) -> Deck:
+    """The learning order: Thompson sampling from a taste model fitted to every swipe."""
+    space, flats, history, start, belief = _taste(conn, request)
 
     near = _near_misses(conn, request.must, {f.id for f in pool}, swiped)
     near_slot = _near_miss_slot(conn, request.count) if near else None
@@ -438,6 +458,106 @@ def _learnt_card(
         exploring=pick.exploring,
         near_miss=near_miss,
     )
+
+
+# What I learned: a learnt taste is worth saying once there are this many swipes, the taste
+# has been seen on enough of them, it moved this far from where the form put it, and the model
+# is this sure of its sign
+MIN_SWIPES_TO_LEARN = 8
+MIN_SEEN = 3
+MIN_SHIFT = 0.4
+MIN_SURE = 1.5
+MAX_INSIGHTS = 8
+
+
+class Insight(BaseModel):
+    """One thing the swipes say that the form did not."""
+
+    column: str
+    kind: Literal["feature", "area", "type", "aspect"]
+    key: str
+    # likes / dislikes for a feature, area or type; more / less for an aspect's priority
+    direction: Literal["likes", "dislikes", "more", "less"]
+    weight: float
+    sd: float
+    start: float
+    # The swipes on flats with it, and on the others: how many were kept, of how many
+    kept_with: int = 0
+    seen_with: int = 0
+    kept_without: int = 0
+    seen_without: int = 0
+    # For an aspect: the priority the swipes point to
+    suggested_priority: int | None = None
+
+
+class Learned(BaseModel):
+    learned_from: int
+    # Below MIN_SWIPES_TO_LEARN nothing is said yet
+    needed: int
+    insights: list[Insight]
+
+
+def learned(conn: psycopg.Connection, request: DeckRequest) -> Learned:
+    """What the swipes say about the person's taste that the form did not."""
+    _check_features(conn, request.nice_to_have)
+    space, _, history, start, belief = _taste(conn, request)
+    result = Learned(learned_from=len(history), needed=MIN_SWIPES_TO_LEARN, insights=[])
+    if len(history) < MIN_SWIPES_TO_LEARN:
+        return result
+    x = space.design([s.flat for s in history])
+    kept = np.array([s.right for s in history])
+    stated = request.priorities.model_dump()
+    found = []
+    for i, column in enumerate(space.columns):
+        if column in request.ignore or column in ("bias", "photos"):
+            continue
+        kind, _, key = column.partition(":")
+        weight, start_weight = float(belief.mean[i]), float(start.mean[i])
+        sd = float(np.sqrt(belief.cov[i, i]))
+        shift = weight - start_weight
+        if abs(shift) < MIN_SHIFT:
+            continue
+        if kind == "aspect":
+            implied = int(np.clip(round(weight / model.ASPECT_STRENGTH), 0, 3))
+            if implied == stated[key] or abs(shift) / sd < 1:
+                continue
+            found.append(
+                Insight(
+                    column=column,
+                    kind="aspect",
+                    key=key,
+                    direction="more" if implied > stated[key] else "less",
+                    weight=round(weight, 3),
+                    sd=round(sd, 3),
+                    start=start_weight,
+                    suggested_priority=implied,
+                )
+            )
+            continue
+        has = x[:, i] > 0
+        if has.sum() < MIN_SEEN or abs(weight) / sd < MIN_SURE:
+            continue
+        # Already said: a liked nice-to-have is no news
+        if kind == "feature" and weight > 0 and key in request.nice_to_have:
+            continue
+        found.append(
+            Insight(
+                column=column,
+                kind=kind,  # type: ignore[arg-type]
+                key=key,
+                direction="likes" if weight > 0 else "dislikes",
+                weight=round(weight, 3),
+                sd=round(sd, 3),
+                start=start_weight,
+                kept_with=int(kept[has].sum()),
+                seen_with=int(has.sum()),
+                kept_without=int(kept[~has].sum()),
+                seen_without=int((~has).sum()),
+            )
+        )
+    found.sort(key=lambda insight: -abs(insight.weight - insight.start))
+    result.insights = found[:MAX_INSIGHTS]
+    return result
 
 
 LeftReason = Literal["price", "location", "looks", "size", "other"]
@@ -517,6 +637,28 @@ def record_swipe(conn: psycopg.Connection, swipe: SwipeIn) -> int:
         raise NoSuchListing from e
     assert row is not None
     return row["id"]
+
+
+class LastSwipe(BaseModel):
+    """The latest swipe, with how its card was chosen, so it can be undone after a reload."""
+
+    id: int
+    listing_id: int
+    decision: Literal["right", "left"]
+    policy: str
+    score: float | None
+    deck_rank: int | None
+    pool_size: int | None
+    propensity: float | None
+    near_miss: NearMiss | None
+
+
+def last_swipe(conn: psycopg.Connection) -> LastSwipe | None:
+    row = conn.execute(
+        "SELECT id, listing_id, decision, policy, score, deck_rank, pool_size, propensity, "
+        "near_miss FROM swipes ORDER BY swiped_at DESC, id DESC LIMIT 1"
+    ).fetchone()
+    return LastSwipe(**row) if row else None
 
 
 def undo_swipe(conn: psycopg.Connection, swipe_id: int) -> bool:

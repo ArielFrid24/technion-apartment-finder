@@ -169,9 +169,23 @@ class Gaussian:
         return rng.multivariate_normal(self.mean, self.cov, size=n, method="cholesky")
 
 
-def prior(space: Space, priorities: dict[str, int], nice_to_have: Iterable[str]) -> Gaussian:
-    """The starting belief about the person's taste, from their form."""
+# A weight the person said is wrong stays where the form put it: this little room to move
+PINNED_VARIANCE = 1e-6
+
+
+def prior(
+    space: Space,
+    priorities: dict[str, int],
+    nice_to_have: Iterable[str],
+    pinned: Iterable[str] = (),
+) -> Gaussian:
+    """The starting belief about the person's taste, from their form.
+
+    pinned names columns the person corrected ("that is not true"): they keep their starting
+    weight whatever the swipes say.
+    """
     nice = set(nice_to_have)
+    pinned = set(pinned)
     mean = np.zeros(len(space.columns))
     var = np.zeros(len(space.columns))
     for i, name in enumerate(space.columns):
@@ -187,6 +201,8 @@ def prior(space: Space, priorities: dict[str, int], nice_to_have: Iterable[str])
             var[i] = PHOTOS_VARIANCE
         else:
             var[i] = GROUP_VARIANCE
+        if name in pinned:
+            var[i] = PINNED_VARIANCE
     return Gaussian(mean, np.diag(var))
 
 
@@ -224,23 +240,57 @@ def observations(
     return np.vstack(rows), np.concatenate(ys), np.concatenate(ws)
 
 
+def _log_posterior(
+    start: Gaussian,
+    precision0: np.ndarray,
+    x: np.ndarray,
+    y: np.ndarray,
+    w: np.ndarray,
+    theta: np.ndarray,
+) -> float:
+    """The log of the posterior, up to a constant: the swipes' log likelihood plus the prior."""
+    z = x @ theta
+    # log p(y | z) for a logistic model, written so a large z does not overflow
+    likelihood = -(w * (y * np.logaddexp(0, -z) + (1 - y) * np.logaddexp(0, z))).sum()
+    d = theta - start.mean
+    return float(likelihood - d @ precision0 @ d / 2)
+
+
 def fit(start: Gaussian, x: np.ndarray, y: np.ndarray, w: np.ndarray, steps: int = 50) -> Gaussian:
-    """The posterior by Laplace's method: Newton's method to its peak, its curvature there."""
+    """The posterior by Laplace's method: Newton's method to its peak, its curvature there.
+
+    Each Newton step is halved until it raises the posterior. A full step can overshoot: once
+    the swipes are separated the predictions saturate, the curvature falls to the prior's
+    alone, and the next full step lands far past the peak.
+    """
     precision0 = np.linalg.inv(start.cov)
     theta = start.mean.copy()
-    hessian = precision0
+    value = _log_posterior(start, precision0, x, y, w, theta)
     for _ in range(steps):
-        p = 1 / (1 + np.exp(-(x @ theta)))
+        p = _sigmoid(x @ theta)
         gradient = x.T @ (w * (y - p)) - precision0 @ (theta - start.mean)
         hessian = x.T @ (x * (w * p * (1 - p))[:, None]) + precision0
         step = np.linalg.solve(hessian, gradient)
-        theta = theta + step
-        if np.max(np.abs(step)) < 1e-8:
+        size = 1.0
+        while size > 1e-6:
+            candidate = theta + size * step
+            new = _log_posterior(start, precision0, x, y, w, candidate)
+            if new >= value:
+                break
+            size /= 2
+        else:
             break
-    p = 1 / (1 + np.exp(-(x @ theta)))
+        theta, value = candidate, new
+        if np.max(np.abs(size * step)) < 1e-8:
+            break
+    p = _sigmoid(x @ theta)
     hessian = x.T @ (x * (w * p * (1 - p))[:, None]) + precision0
     cov = np.linalg.inv(hessian)
     return Gaussian(theta, (cov + cov.T) / 2)
+
+
+def _sigmoid(z: np.ndarray) -> np.ndarray:
+    return np.exp(-np.logaddexp(0, -z))
 
 
 @dataclass(frozen=True)

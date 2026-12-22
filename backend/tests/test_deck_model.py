@@ -85,3 +85,27 @@ def test_an_unsure_belief_spreads_its_picks():
         model.thompson(unsure, x, 1, np.random.default_rng(seed))[0].row for seed in range(30)
     }
     assert len(firsts) >= 4
+
+
+def test_the_fit_finds_the_peak_when_the_shown_flats_are_alike():
+    # What the learning deck shows: flats good on price and deal, so those columns sit together
+    # in a narrow band, and a taste (here for the features) the form's weights do not explain.
+    # A full Newton step overshot here and then swung between saturated guesses, ending at
+    # weights of 20 and more with the prior's spread, as if nothing had been learnt
+    rng = np.random.default_rng(0)
+    n, m = 40, 10
+    y = (rng.random(n) < 0.6).astype(float)
+    good = rng.uniform(0.2, 0.5, n)
+    aspects = np.column_stack([good + rng.normal(0, 0.03, n) for _ in range(4)])
+    features = np.where(rng.random((n, m)) < 0.85, y[:, None], 1 - y[:, None])
+    x = np.column_stack([np.ones(n), aspects, features])
+    start = model.Gaussian(
+        np.r_[0.0, 4, 4, 2, 4, [0.0] * m], np.diag(np.r_[1.0, [2.0] * 4, [0.5] * m])
+    )
+    belief = model.fit(start, x, y, np.ones(n))
+    p = 1 / (1 + np.exp(-(x @ belief.mean)))
+    gradient = x.T @ (y - p) - np.linalg.inv(start.cov) @ (belief.mean - start.mean)
+    assert np.abs(gradient).max() < 1e-5
+    assert np.abs(belief.mean).max() < 6
+    # The swipes taught it something: it is surer of each feature than the prior was
+    assert (np.diag(belief.cov)[5:] < 0.5).all()
