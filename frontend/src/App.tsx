@@ -16,6 +16,7 @@ import type {
   WalkAreas,
 } from './api'
 import ChatPanel from './ChatPanel'
+import DeckPanel from './DeckPanel'
 import GroupList from './GroupList'
 import ListingPanel from './ListingPanel'
 import ListingsMap from './ListingsMap'
@@ -28,7 +29,7 @@ import { COLORS, DEAL_MARKS } from './mapStyle'
 import { t } from './strings'
 import { useFilteredSearch } from './useFilteredSearch'
 
-type Tab = 'list' | 'chat'
+type Tab = 'list' | 'deck' | 'chat'
 
 export default function App() {
   const [listings, setListings] = useState<ListingPoints | null>(null)
@@ -37,7 +38,7 @@ export default function App() {
   const [selectedId, setSelectedId] = useState<number | null>(null)
   // The listings sharing the clicked spot, when a spot with several was clicked
   const [group, setGroup] = useState<ListingPoint[] | null>(null)
-  // The side panel: the list of flats in view, or the assistant
+  // The side panel: the list of flats in view, the swipe deck, or the assistant
   const [tab, setTab] = useState<Tab>('list')
   const [sideOpen, setSideOpen] = useState(window.innerWidth > 640)
   // The listings of the assistant's latest answer, picked out on the map
@@ -225,7 +226,7 @@ export default function App() {
 
         <aside className={`side${sideOpen ? '' : ' side-closed'}`}>
           <div className="tabs" role="tablist">
-            {(['list', 'chat'] as const).map((name) => (
+            {(['list', 'deck', 'chat'] as const).map((name) => (
               <button
                 key={name}
                 role="tab"
@@ -236,7 +237,7 @@ export default function App() {
                   setSideOpen(true)
                 }}
               >
-                {name === 'list' ? t.tabList : t.tabChat}
+                {TAB_NAMES[name]}
               </button>
             ))}
             <button
@@ -261,6 +262,15 @@ export default function App() {
               onHover={setHoveredId}
               onSelect={pick}
               onRetrySearch={search.status === 'failed' ? search.retry : null}
+            />
+          </div>
+          <div className="side-body" hidden={tab !== 'deck'}>
+            <DeckPanel
+              listings={listings}
+              featureNames={featureNames}
+              active={sideOpen && tab === 'deck'}
+              onSelect={pick}
+              onHighlight={setHighlightedIds}
             />
           </div>
           <div className="side-body" hidden={tab !== 'chat'}>
@@ -297,6 +307,8 @@ export default function App() {
     </div>
   )
 }
+
+const TAB_NAMES: Record<Tab, string> = { list: t.tabList, deck: t.tabDeck, chat: t.tabChat }
 
 // What a failed search keeps: nothing, so no stale answer is shown as current
 const NOTHING = new Map<number, Found>()

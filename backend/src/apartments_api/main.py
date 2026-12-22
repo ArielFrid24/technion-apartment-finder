@@ -26,6 +26,20 @@ from apartments_api.agent_log import (
     refusal_reason,
 )
 from apartments_api.db import get_agent_conn, get_conn, get_log_conn
+from apartments_api.deck import (
+    AlreadySwiped,
+    Deck,
+    DeckRequest,
+    NoSuchListing,
+    ShortlistItem,
+    SwipeEdit,
+    SwipeIn,
+    build_deck,
+    edit_swipe,
+    record_swipe,
+    shortlist,
+    undo_swipe,
+)
 from apartments_api.listings import ListingDetail, Place, listing_detail, places_near
 from apartments_api.search import (
     VOCABULARY,
@@ -254,6 +268,52 @@ def search(request: SearchRequest, conn: psycopg.Connection = Depends(get_conn))
     except SearchError as e:
         # {field, problem, unknown, allowed}: enough for the agent to correct its form
         raise HTTPException(status_code=422, detail=e.detail) from e
+
+
+@app.post("/api/deck")
+def deck(request: DeckRequest, conn: psycopg.Connection = Depends(get_conn)) -> Deck:
+    """The next cards of the swipe deck: flats passing the must-haves, not swiped yet."""
+    try:
+        return build_deck(conn, request)
+    except SearchError as e:
+        raise HTTPException(status_code=422, detail=e.detail) from e
+
+
+@app.post("/api/swipes", status_code=201)
+def add_swipe(swipe: SwipeIn, conn: psycopg.Connection = Depends(get_log_conn)) -> dict[str, int]:
+    """Swipe a flat right (to the shortlist) or left."""
+    try:
+        return {"id": record_swipe(conn, swipe)}
+    except AlreadySwiped as e:
+        raise HTTPException(status_code=409, detail="This flat was already swiped") from e
+    except NoSuchListing as e:
+        raise HTTPException(status_code=404, detail="No such listing") from e
+
+
+@app.patch("/api/swipes/{swipe_id}")
+def change_swipe(
+    swipe_id: int, edit: SwipeEdit, conn: psycopg.Connection = Depends(get_log_conn)
+) -> dict[str, bool]:
+    """Move a swipe to the other side, or give it a reason or a note."""
+    if not edit_swipe(conn, swipe_id, edit):
+        raise HTTPException(status_code=404, detail="No such swipe")
+    return {"ok": True}
+
+
+@app.delete("/api/swipes/{swipe_id}")
+def delete_swipe(
+    swipe_id: int, conn: psycopg.Connection = Depends(get_log_conn)
+) -> dict[str, bool]:
+    """Undo a swipe: its flat can come up in the deck again."""
+    if not undo_swipe(conn, swipe_id):
+        raise HTTPException(status_code=404, detail="No such swipe")
+    return {"ok": True}
+
+
+@app.get("/api/shortlist")
+def get_shortlist(conn: psycopg.Connection = Depends(get_conn)) -> list[ShortlistItem]:
+    """The flats swiped right, newest first, including any that have left the site."""
+    return shortlist(conn)
 
 
 class Vocabulary(BaseModel):

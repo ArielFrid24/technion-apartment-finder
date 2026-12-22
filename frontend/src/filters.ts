@@ -5,12 +5,20 @@ import type { ListingPoint } from './api'
 /** What the student narrowed the search to. Empty values mean "any". */
 export interface Filters {
   maxPrice: number | null
-  minRooms: number | null
+  rooms: number | null
+  /** Whether rooms is the most (true) or the least (false) wanted */
+  roomsAtMost: boolean
   maxWalk: number | null
   features: string[]
 }
 
-export const NO_FILTERS: Filters = { maxPrice: null, minRooms: null, maxWalk: null, features: [] }
+export const NO_FILTERS: Filters = {
+  maxPrice: null,
+  rooms: null,
+  roomsAtMost: false,
+  maxWalk: null,
+  features: [],
+}
 
 export type Sort = 'deal' | 'price' | 'walk' | 'newest'
 

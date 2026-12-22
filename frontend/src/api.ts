@@ -243,3 +243,90 @@ export async function searchListings(
   if (!response.ok) throw new Error(`/api/search answered ${response.status}`)
   return response.json() as Promise<SearchResult>
 }
+
+/** Why the deck shows a card: an aspect it does well on, from 0.6 (good) to 1 (best). */
+export interface DeckReason {
+  aspect: 'price' | 'walk' | 'size' | 'deal' | 'features'
+  goodness: number
+  /** For the features aspect: the nice-to-haves the ad states */
+  features: string[]
+}
+
+export interface DeckCard {
+  id: number
+  status: 'match' | 'possible'
+  unknown: string[]
+  score: number
+  rank: number
+  reasons: DeckReason[]
+}
+
+export interface Deck {
+  policy: string
+  pool_size: number
+  swiped: number
+  cards: DeckCard[]
+}
+
+/** How much each aspect matters, from 0 (not at all) to 3 (a lot). */
+export interface Priorities {
+  price: number
+  walk: number
+  size: number
+  deal: number
+  features: number
+}
+
+export interface DeckRequest {
+  must: FilterForm
+  priorities: Priorities
+  nice_to_have: string[]
+  count?: number
+}
+
+export interface ShortlistItem {
+  swipe_id: number
+  listing_id: number
+  note: string | null
+  swiped_at: string
+  status: string
+  price: number | null
+  rooms: number | null
+  neighborhood: string | null
+  walk_minutes: number | null
+  deal: 'good_deal' | 'fair' | 'expensive' | null
+  image: string | null
+  quality_flags: string[]
+}
+
+async function sendJson<T>(path: string, method: string, body?: unknown): Promise<T> {
+  const response = await fetch(path, {
+    method,
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  if (!response.ok) throw new Error(`${path} answered ${response.status}`)
+  return response.json() as Promise<T>
+}
+
+export const fetchDeck = (request: DeckRequest) => sendJson<Deck>('/api/deck', 'POST', request)
+
+export const addSwipe = (swipe: {
+  listing_id: number
+  decision: 'right' | 'left'
+  policy: string
+  score: number
+  deck_rank: number
+  pool_size: number
+  preferences: DeckRequest
+}) => sendJson<{ id: number }>('/api/swipes', 'POST', swipe)
+
+export const undoSwipe = (id: number) => sendJson<{ ok: boolean }>(`/api/swipes/${id}`, 'DELETE')
+
+export const editSwipe = (
+  id: number,
+  edit: { decision?: 'right' | 'left'; note?: string | null },
+) => sendJson<{ ok: boolean }>(`/api/swipes/${id}`, 'PATCH', edit)
+
+export const fetchShortlist = (signal?: AbortSignal) =>
+  getJson<ShortlistItem[]>('/api/shortlist', signal)

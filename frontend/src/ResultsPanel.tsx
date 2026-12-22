@@ -5,9 +5,9 @@ import { COLORS } from './mapStyle'
 import type { Filters, Shown, Sort } from './filters'
 import { NO_FILTERS } from './filters'
 import { t } from './strings'
+import { PerRoomTag, RoomsField } from './RoomsField'
 
 const PRICES = [2000, 2500, 3000, 3500, 4000, 5000]
-const ROOMS = [1, 2, 3, 4]
 const WALKS = [10, 15, 20, 30]
 // The feature filters shown before "more": the vocabulary comes most stated first
 const FIRST_FEATURES = 8
@@ -50,7 +50,7 @@ export default function ResultsPanel({
   const possible = shown.filter((listing) => listing.unknown?.length).length
   const filtering =
     filters.maxPrice !== null ||
-    filters.minRooms !== null ||
+    filters.rooms !== null ||
     filters.maxWalk !== null ||
     filters.features.length > 0
 
@@ -101,22 +101,11 @@ export default function ResultsPanel({
               ))}
             </select>
           </label>
-          <label className="filter-field">
-            <span>{t.filterRooms}</span>
-            <select
-              value={filters.minRooms ?? ''}
-              onChange={(e) =>
-                onFilters({ ...filters, minRooms: e.target.value ? Number(e.target.value) : null })
-              }
-            >
-              <option value="">{t.anyValue}</option>
-              {ROOMS.map((rooms) => (
-                <option key={rooms} value={rooms}>
-                  {t.roomsFrom(rooms)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <RoomsField
+            rooms={filters.rooms}
+            atMost={filters.roomsAtMost}
+            onChange={(rooms, roomsAtMost) => onFilters({ ...filters, rooms, roomsAtMost })}
+          />
           <label className="filter-field">
             <span>{t.filterWalk}</span>
             <select
@@ -257,6 +246,7 @@ function Card({ listing, label }: { listing: Shown; label: (key: string) => stri
       <div className="card-body">
         <div className="card-price">
           {listing.price != null ? formatPrice(listing.price) : t.priceNotStated}
+          <PerRoomTag flags={listing.quality_flags} />
         </div>
         <div className="card-facts">{facts.join(' · ')}</div>
         {listing.neighborhood && <div className="card-place">{listing.neighborhood}</div>}

@@ -17,6 +17,7 @@ import {
 } from './format'
 import { COLORS } from './mapStyle'
 import { t } from './strings'
+import { PerRoomTag } from './RoomsField'
 
 interface Props {
   listingId: number
@@ -129,6 +130,7 @@ function Details({
           {listing.price !== null ? (
             <>
               {formatPrice(listing.price)} <span>{t.perMonth}</span>
+              <PerRoomTag flags={listing.quality_flags} />
             </>
           ) : (
             t.priceNotStated
