@@ -22,9 +22,10 @@ Four ways to choose the next card, 50 cards each:
   - greedy: refitted after every swipe, always the best by the current best guess. Learns,
     but explores only by accident.
   - thompson: refitted after every swipe, the best under one draw from the posterior. What
-    the deck does.
+    the deck did at first.
   - thompson-0.5, thompson-0.25: the same, drawing with the posterior's spread halved or
-    quartered (tempered), so it explores less.
+    quartered (tempered), so it explores less. The deck uses thompson-0.25 since this
+    evaluation (2026-12-22); before, the full spread.
 
 Measured per person and policy:
 

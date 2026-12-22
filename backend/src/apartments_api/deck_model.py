@@ -169,6 +169,13 @@ class Gaussian:
         return rng.multivariate_normal(self.mean, self.cov, size=n, method="cholesky")
 
 
+# Thompson sampling draws from the posterior with its spread scaled by this much (tempered).
+# Judged on 200 simulated people (eval_deck, 2026-12-22): the full spread explored too much
+# and showed 3.5 to 8 fewer good flats in a session than always taking the best guess; a
+# quarter of it is within about 1 of that, while every flat keeps a chance above zero of being
+# shown, which judging other orders on the real swipes needs.
+TEMPER = 0.25
+
 # A weight the person said is wrong stays where the form put it: this little room to move
 PINNED_VARIANCE = 1e-6
 
@@ -310,8 +317,14 @@ def thompson(
     rng: np.random.Generator,
     draws: int = 200,
     exclude: Iterable[int] = (),
+    temper: float = TEMPER,
 ) -> list[Pick]:
-    """Choose up to count rows of x in turn, each the best under one draw from the belief."""
+    """Choose up to count rows of x in turn, each the best under one draw from the belief.
+
+    The draws come from the belief with its spread scaled by temper; the chance stored with
+    each pick is the chance under those same draws.
+    """
+    belief = Gaussian(belief.mean, belief.cov * temper**2)
     left = [i for i in range(len(x)) if i not in set(exclude)]
     picks = []
     for _ in range(min(count, len(left))):

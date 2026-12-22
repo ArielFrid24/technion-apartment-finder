@@ -165,7 +165,7 @@ def test_the_learning_order_records_its_chances(fresh, client):
     for _ in range(5):
         add_listing(fresh)
     result = learning(fresh, count=5)
-    assert result.policy == "thompson-1" and result.learned_from == 0
+    assert result.policy == "thompson-0.25" and result.learned_from == 0
     assert len({card.id for card in result.cards}) == 5
     assert all(0 <= card.propensity <= 1 for card in result.cards)
 

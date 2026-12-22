@@ -8,7 +8,7 @@ Two kinds of preference:
     nice-to-have features.
 
 Two orders ("policies"):
-  - learning (thompson-1, the default): a model of the person's taste, started from the form
+  - learning (thompson-0.25, the default): a model of the person's taste, started from the form
     and updated from every swipe, chooses each card by Thompson sampling (deck_model.py). It
     sees every feature, area and property type, not only those in the form, so it can find
     tastes the person never stated. About one card in ten is a near miss: a flat just outside
@@ -47,7 +47,8 @@ from apartments_api.search import (
 )
 
 FIXED = "fixed-1"
-LEARNING = "thompson-1"
+# thompson-1 until 2026-12-22: the full posterior spread; now a quarter of it (model.TEMPER)
+LEARNING = "thompson-0.25"
 # The cleaning step's flag for a price under 500 a room (pipeline/src/apartments/cleaning.py)
 PER_ROOM_FLAG = "price_per_room_low"
 # A priority's goodness must be at least this for it to be given as a reason for the card
