@@ -1304,7 +1304,22 @@ body,
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding: 12px 16px 18px;
+  /* The side panel clips what does not fit, so the deck scrolls on its own, as the list does */
+  height: 100%;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px 0;
+}
+
+/* Each part keeps its height and the deck scrolls, rather than squeezing the card */
+.deck > * {
+  flex-shrink: 0;
+}
+
+/* Room below the last element, inside the scrolling area */
+.deck::after {
+  content: '';
+  flex: 0 0 6px;
 }
 
 .deck-bar {
