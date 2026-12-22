@@ -2068,6 +2068,11 @@ button {
   cursor: pointer;
 }
 
+.deck-copy-links {
+  margin-block-end: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
 .deck-short-actions {
   display: flex;
   gap: 6px;

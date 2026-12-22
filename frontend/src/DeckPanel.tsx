@@ -1253,6 +1253,13 @@ function Shortlist({
   const [items, setItems] = useState<ShortlistItem[] | null>(null)
   const [failed, setFailed] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  useEffect(() => {
+    if (!copied) return
+    const timer = setTimeout(() => setCopied(false), 2000)
+    return () => clearTimeout(timer)
+  }, [copied])
 
   useEffect(() => {
     const controller = new AbortController()
@@ -1286,6 +1293,19 @@ function Shortlist({
       .catch(() => setError(t.deck.saveFailed))
   }
 
+  // Every saved ad still on the site, newest first, one link per line
+  const links = items
+    .filter((item) => item.status !== 'gone' && item.source_url)
+    .map((item) => item.source_url!)
+
+  function copyLinks() {
+    setError(null)
+    navigator.clipboard
+      .writeText(links.join('\n'))
+      .then(() => setCopied(true))
+      .catch(() => setError(t.deck.copyFailed))
+  }
+
   function saveNote(item: ShortlistItem, note: string) {
     if ((item.note ?? '') === note) return
     setError(null)
@@ -1305,6 +1325,14 @@ function Shortlist({
           {error}
         </p>
       )}
+      {links.length > 0 && (
+        <button className="chip deck-copy-links" onClick={copyLinks}>
+          {copied ? `✓ ${t.deck.copiedLinks(links.length)}` : t.deck.copyLinks(links.length)}
+        </button>
+      )}
+      <p className="visually-hidden" role="status">
+        {copied ? t.deck.copiedLinks(links.length) : ''}
+      </p>
       <ul className="deck-shortlist">
         {items.map((item) => (
           <li key={item.swipe_id} className={item.status === 'gone' ? 'deck-gone' : undefined}>
