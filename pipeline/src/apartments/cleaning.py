@@ -20,6 +20,10 @@ PRICE_RANGE = (800, 30_000)  # shekels per month
 # field for a room in a shared flat, so such ads look like whole flats at an impossible price.
 PRICE_PER_ROOM_MIN = 500
 SIZE_RANGE = (10, 500)  # square metres
+# Square metres per room that a flat can have. Over 5,018 ads (2026-12-22) the 99.9th
+# percentile was 125; above 130 are a 400 m² flat of one room at 1,700 shekels and garden
+# flats counting the garden. Below 8 are 4 rooms in 12 m²: probably one room's size.
+SIZE_PER_ROOM_RANGE = (8, 130)
 PROPERTY_TAX_MIN = 50
 HOUSE_COMMITTEE_MIN = 10
 # A generous box around Haifa and Nesher
@@ -102,6 +106,14 @@ def fill_numbers(
         listing.size_sqm = int(size)
     elif size:
         flags.append("size_out_of_range")
+    if (
+        listing.size_sqm
+        and listing.rooms
+        and not in_range(listing.size_sqm / listing.rooms, SIZE_PER_ROOM_RANGE)
+    ):
+        # Which of the two is wrong cannot be told; the size is the one the ranking leans on
+        listing.size_sqm = None
+        flags.append("size_per_room_implausible")
 
     if isinstance(floor, int):
         listing.floor = floor

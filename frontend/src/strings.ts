@@ -166,6 +166,8 @@ const en = {
       'The price is low for the number of rooms. It may be the price for one roommate, not for the whole flat.',
     price_out_of_range: 'The price in the ad was not a believable number, so it is not shown.',
     size_out_of_range: 'The size in the ad was not a believable number, so it is not shown.',
+    size_per_room_implausible:
+      'The size in the ad does not fit its number of rooms, so it is not shown.',
     floor_above_top: 'The ad gives a floor above the top floor of the building.',
     property_tax_implausible: 'The property tax in the ad was not a believable number.',
     property_tax_zero: 'The ad gives a property tax of zero. It may be included in the rent.',
@@ -272,6 +274,8 @@ const en = {
     restore: 'Let it learn them again',
     learnedFrom: (n: string) => `Learning from ${n} swipes`,
     kept: 'Kept the last flat',
+    stampKeep: 'KEEP',
+    stampSkip: 'NOPE',
     skipped: 'Skipped the last flat',
     exploring: 'A bit different from the others, to learn what you like',
     nearMiss: {
@@ -430,6 +434,7 @@ const he: typeof en = {
     price_per_room_low: 'המחיר נמוך ביחס למספר החדרים. ייתכן שזה המחיר לשותף אחד ולא לכל הדירה.',
     price_out_of_range: 'המחיר במודעה לא היה מספר הגיוני, ולכן הוא לא מוצג.',
     size_out_of_range: 'הגודל במודעה לא היה מספר הגיוני, ולכן הוא לא מוצג.',
+    size_per_room_implausible: 'הגודל במודעה לא מתאים למספר החדרים, ולכן הוא לא מוצג.',
     floor_above_top: 'המודעה מציינת קומה גבוהה מהקומה העליונה בבניין.',
     property_tax_implausible: 'הארנונה במודעה לא הייתה מספר הגיוני.',
     property_tax_zero: 'המודעה מציינת ארנונה אפס. ייתכן שהיא כלולה בשכר הדירה.',
@@ -534,6 +539,8 @@ const he: typeof en = {
     saveFailed: 'לא נשמר. נסו שוב.',
     learnedFrom: (n) => `לומד מ־${n} החלקות`,
     kept: 'הדירה האחרונה נשמרה',
+    stampKeep: 'אהבתי',
+    stampSkip: 'פאס',
     skipped: 'דילגת על הדירה האחרונה',
     exploring: 'קצת שונה מהשאר, כדי ללמוד מה אוהבים',
     nearMiss: {

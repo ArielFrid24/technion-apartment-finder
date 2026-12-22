@@ -2,7 +2,7 @@
 // left skips it. The order comes from the backend (/api/deck); this panel only shows the
 // cards, sends each swipe with what the deck said about the card, and keeps the shortlist.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { PointerEvent as ReactPointerEvent } from 'react'
 import {
   addSwipe,
@@ -40,8 +40,20 @@ const FIRST_FEATURES = 8
 // Few at a time: the deck is asked again after every swipe, so each swipe counts at once
 const BATCH = 5
 const LEFT_REASONS: LeftReason[] = ['price', 'location', 'size', 'looks', 'other']
-// How far a card must be dragged, in pixels, to count as a swipe
-const SWIPE_DISTANCE = 90
+// How far a card must be dragged, in pixels, to count as a swipe; a quick flick counts sooner
+const SWIPE_DISTANCE = 110
+// A flick: released moving at least this fast (pixels a millisecond) and this far
+const FLICK_SPEED = 0.5
+const FLICK_DISTANCE = 30
+// The card behind, at rest: a little smaller and lower, as if under the top one
+const BACK_SCALE = 0.94
+const BACK_DROP = 14
+// Out: fast at first, then easing off, so the card leaves at the speed it was thrown
+const FLING_EASE = 'cubic-bezier(0.2, 0.8, 0.3, 1)'
+// Back to the middle after a short drag: quick, with a slight overshoot (a drag is a push)
+const SNAP_EASE = 'cubic-bezier(0.3, 1.35, 0.5, 1)'
+
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const STORAGE_KEY = 'deck-preferences'
 
 interface Preferences {
@@ -332,7 +344,6 @@ function Cards({
   // The swipes of this session, newest last, so they can be undone in turn
   const [done, setDone] = useState<{ swipeId: number; card: DeckCard; right: boolean }[]>([])
   const [error, setError] = useState<string | null>(null)
-  const [drag, setDrag] = useState<{ startX: number; dx: number } | null>(null)
   const [learnedFrom, setLearnedFrom] = useState(0)
   // The left swipe just made, to ask why (optional)
   const [askWhy, setAskWhy] = useState<number | null>(null)
@@ -462,6 +473,7 @@ function Cards({
     undoSwipe(last.swipeId)
       .then(() => {
         swipedHere.current.delete(last.card.id)
+        entering.current = last.right ? 'right' : 'left'
         setDone((list) => list.slice(0, -1))
         setCards((list) => [last.card, ...list])
         setLoad((state) => (state.status === 'ready' ? { ...state, pool: state.pool + 1 } : state))
@@ -481,15 +493,15 @@ function Cards({
   }
 
   // The keys, while this tab is showing and no field has the focus
-  const keys = useRef({ decide, undo })
-  keys.current = { decide, undo }
+  const keys = useRef({ decide, undo, flyOut })
+  keys.current = { decide, undo, flyOut }
   useEffect(() => {
     if (!active) return
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement
       if (target.closest('input, textarea, select') || event.defaultPrevented) return
-      if (event.key === 'ArrowRight') keys.current.decide('right')
-      else if (event.key === 'ArrowLeft') keys.current.decide('left')
+      if (event.key === 'ArrowRight') keys.current.flyOut('right')
+      else if (event.key === 'ArrowLeft') keys.current.flyOut('left')
       else if (event.key === 'Backspace') keys.current.undo()
       else return
       event.preventDefault()
@@ -498,19 +510,115 @@ function Cards({
     return () => window.removeEventListener('keydown', onKey)
   }, [active])
 
+  // The drag is drawn straight onto the card, the stamps and the card behind, without React:
+  // a render on every pointer move would make the card trail the finger
+  const cardRef = useRef<HTMLDivElement>(null)
+  const backRef = useRef<HTMLDivElement>(null)
+  const keepRef = useRef<HTMLSpanElement>(null)
+  const skipRef = useRef<HTMLSpanElement>(null)
+  const gesture = useRef<{ x0: number; dx: number; moves: { x: number; t: number }[] } | null>(null)
+  // A card on its way out: nothing else may start until it has gone
+  const flying = useRef(false)
+  // Where the next top card comes from: from behind, or back from a side after an undo
+  const entering = useRef<'back' | 'left' | 'right' | null>(null)
+
+  function paint(dx: number, transition = 'none') {
+    const el = cardRef.current
+    if (!el) return
+    const progress = Math.min(Math.abs(dx) / SWIPE_DISTANCE, 1)
+    const tilt = Math.max(-15, Math.min(15, dx / 18))
+    for (const node of [el, backRef.current, keepRef.current, skipRef.current]) {
+      if (node) node.style.transition = transition
+    }
+    el.style.transform = dx ? `translate3d(${dx}px, 0, 0) rotate(${tilt}deg)` : ''
+    if (keepRef.current) keepRef.current.style.opacity = String(dx > 0 ? progress : 0)
+    if (skipRef.current) skipRef.current.style.opacity = String(dx < 0 ? progress : 0)
+    if (backRef.current) {
+      const scale = BACK_SCALE + (1 - BACK_SCALE) * progress
+      backRef.current.style.transform = `translateY(${BACK_DROP * (1 - progress)}px) scale(${scale})`
+    }
+  }
+
+  /** Send the top card off to one side, then record the swipe. */
+  function flyOut(direction: 'right' | 'left', speed = 0) {
+    if (!card || flying.current || busy.current || load.status !== 'ready') return
+    const el = cardRef.current
+    if (!el || reducedMotion()) {
+      keys.current.decide(direction)
+      return
+    }
+    flying.current = true
+    const from = gesture.current?.dx ?? 0
+    const to = (direction === 'right' ? 1 : -1) * (el.offsetWidth * 1.3 + 80)
+    // As fast as it was thrown, and never slower than a brisk exit
+    const duration = Math.min(380, Math.max(200, Math.abs(to - from) / Math.max(speed, 1.6)))
+    paint(to, `transform ${duration}ms ${FLING_EASE}, opacity ${duration}ms ease-out`)
+    window.setTimeout(() => {
+      flying.current = false
+      entering.current = 'back'
+      keys.current.decide(direction)
+    }, duration)
+  }
+
+  // A new top card comes in from where it was: from behind, or from the side it left by
+  useLayoutEffect(() => {
+    const el = cardRef.current
+    const from = entering.current
+    entering.current = 'back'
+    if (!el || !from || reducedMotion()) return
+    el.style.transition = 'none'
+    el.style.transform =
+      from === 'back'
+        ? `translateY(${BACK_DROP}px) scale(${BACK_SCALE})`
+        : `translate3d(${(from === 'right' ? 1 : -1) * (el.offsetWidth + 80)}px, 0, 0) rotate(${from === 'right' ? 12 : -12}deg)`
+    void el.offsetWidth
+    // Brought back by a tap, not thrown: no overshoot
+    el.style.transition = `transform ${from === 'back' ? 220 : 340}ms ${FLING_EASE}`
+    el.style.transform = ''
+  }, [card?.id])
+
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if ((event.target as HTMLElement).closest('button')) return
+    if ((event.target as HTMLElement).closest('button') || flying.current) return
     event.currentTarget.setPointerCapture(event.pointerId)
-    setDrag({ startX: event.clientX, dx: 0 })
+    gesture.current = {
+      x0: event.clientX,
+      dx: 0,
+      moves: [{ x: event.clientX, t: event.timeStamp }],
+    }
+    paint(0)
+    event.currentTarget.classList.add('deck-card-dragging')
   }
   function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
-    if (drag) setDrag({ ...drag, dx: event.clientX - drag.startX })
+    const g = gesture.current
+    if (!g) return
+    g.dx = event.clientX - g.x0
+    g.moves.push({ x: event.clientX, t: event.timeStamp })
+    // The speed at release is over the last tenth of a second
+    while (g.moves.length > 2 && event.timeStamp - g.moves[0].t > 100) g.moves.shift()
+    paint(g.dx)
   }
-  function onPointerUp() {
-    if (!drag) return
-    const { dx } = drag
-    setDrag(null)
-    if (Math.abs(dx) >= SWIPE_DISTANCE) decide(dx > 0 ? 'right' : 'left')
+  function onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
+    const g = gesture.current
+    if (!g) return
+    event.currentTarget.classList.remove('deck-card-dragging')
+    const first = g.moves[0]
+    const last = g.moves.at(-1)!
+    const velocity = last.t > first.t ? (last.x - first.x) / (last.t - first.t) : 0
+    const flick =
+      Math.abs(velocity) >= FLICK_SPEED &&
+      Math.abs(g.dx) >= FLICK_DISTANCE &&
+      Math.sign(velocity) === Math.sign(g.dx)
+    if (Math.abs(g.dx) >= SWIPE_DISTANCE || flick) {
+      flyOut(g.dx > 0 ? 'right' : 'left', Math.abs(velocity))
+    } else {
+      paint(0, `transform 420ms ${SNAP_EASE}, opacity 200ms ease-out`)
+    }
+    gesture.current = null
+  }
+  function onPointerCancel(event: ReactPointerEvent<HTMLDivElement>) {
+    event.currentTarget.classList.remove('deck-card-dragging')
+    gesture.current = null
+    paint(0, `transform 300ms ${FLING_EASE}, opacity 200ms ease-out`)
   }
 
   if (load.status === 'failed') {
@@ -530,19 +638,50 @@ function Cards({
     )
   }
   if (load.status === 'loading' || (needMore && !card)) {
-    return <p className="results-empty">{t.loading}</p>
+    return (
+      <div className="deck-stage" aria-busy="true">
+        <div className="deck-card deck-card-skeleton">
+          <span className="visually-hidden">{t.loading}</span>
+        </div>
+      </div>
+    )
   }
 
   const controls = (
     <div className="deck-controls">
-      <button className="deck-no" onClick={() => decide('left')} disabled={!card}>
-        <span aria-hidden="true">✕</span> {t.deck.no}
+      <button
+        className="deck-round deck-no"
+        onClick={() => flyOut('left')}
+        disabled={!card}
+        aria-label={t.deck.no}
+        title={t.deck.no}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
       </button>
-      <button className="deck-undo" onClick={undo} disabled={done.length === 0}>
-        <span aria-hidden="true">↶</span> {t.deck.undo}
+      <button
+        className="deck-round deck-undo"
+        onClick={undo}
+        disabled={done.length === 0}
+        aria-label={t.deck.undo}
+        title={t.deck.undo}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 14L4 9l5-5" />
+          <path d="M4 9h10a6 6 0 010 12h-3" />
+        </svg>
       </button>
-      <button className="deck-yes" onClick={() => decide('right')} disabled={!card}>
-        <span aria-hidden="true">♥</span> {t.deck.yes}
+      <button
+        className="deck-round deck-yes"
+        onClick={() => flyOut('right')}
+        disabled={!card}
+        aria-label={t.deck.yes}
+        title={t.deck.yes}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 20.5s-7.5-4.6-9.2-9.4C1.6 7.6 3.9 4 7.5 4c2 0 3.5 1.1 4.5 2.6C13 5.1 14.5 4 16.5 4c3.6 0 5.9 3.6 4.7 7.1-1.7 4.8-9.2 9.4-9.2 9.4z" />
+        </svg>
       </button>
     </div>
   )
@@ -550,64 +689,102 @@ function Cards({
   if (!card || !point) {
     return (
       <>
-        <p className="results-empty">{t.deck.empty}</p>
+        <div className="deck-stage deck-stage-empty">
+          <svg viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M6 15 16 7l10 8v11H6z" />
+          </svg>
+          <p>{t.deck.empty}</p>
+        </div>
         {done.length > 0 && controls}
       </>
     )
   }
 
-  const dx = drag?.dx ?? 0
-  const leaning = dx >= SWIPE_DISTANCE / 2 ? 'right' : dx <= -SWIPE_DISTANCE / 2 ? 'left' : null
+  const next = cards[1]
+  const nextPoint = next ? points.get(next.id) : undefined
   const open = card.unknown.map((condition) =>
     condition.startsWith('feature:') ? label(condition.slice('feature:'.length)) : condition,
   )
+  const facts = [
+    point.rooms != null && t.rooms(point.rooms),
+    point.size_sqm != null && t.size(point.size_sqm),
+    point.walk_minutes != null && t.walkMinutes(Math.round(point.walk_minutes)),
+  ].filter(Boolean)
 
   return (
     <>
-      <div className="results-bar">
+      <div className="results-bar deck-status">
         <span>{t.deck.left(formatCount(load.pool))}</span>
         {learnedFrom > 0 && <span>{t.deck.learnedFrom(formatCount(learnedFrom))}</span>}
       </div>
-      <div
-        className={`deck-card${drag ? ' deck-card-dragging' : ''}${leaning ? ` deck-card-${leaning}` : ''}`}
-        style={{ transform: dx ? `translateX(${dx}px) rotate(${dx / 25}deg)` : undefined }}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={() => setDrag(null)}
-      >
-        <Photo key={card.id} point={point} />
-        <div className="deck-card-body">
-          <div className="card-price">
-            {point.price != null ? formatPrice(point.price) : t.priceNotStated}
-            <PerRoomTag flags={point.quality_flags} />
+      <div className="deck-stage">
+        {nextPoint && (
+          <div className="deck-card deck-card-back" ref={backRef} key={`back-${next.id}`}>
+            <Photo point={nextPoint} />
           </div>
-          <div className="card-facts">
-            {[
-              point.rooms != null && t.rooms(point.rooms),
-              point.size_sqm != null && t.size(point.size_sqm),
-              point.neighborhood,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
+        )}
+        <div
+          key={card.id}
+          ref={cardRef}
+          className="deck-card deck-card-top"
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={onPointerUp}
+          onPointerCancel={onPointerCancel}
+        >
+          <Photo point={point} />
+          <span className="deck-stamp deck-stamp-keep" ref={keepRef} aria-hidden="true">
+            {t.deck.stampKeep}
+          </span>
+          <span className="deck-stamp deck-stamp-skip" ref={skipRef} aria-hidden="true">
+            {t.deck.stampSkip}
+          </span>
+          <div className="deck-tags">
+            {point.deal && (
+              <span className="card-deal" style={{ background: COLORS[point.deal] }}>
+                {t.legend[point.deal]}
+              </span>
+            )}
+            {card.near_miss && (
+              <span className="deck-near-miss">{nearMissText(card.near_miss)}</span>
+            )}
+            {card.exploring && !card.near_miss && (
+              <span className="deck-exploring">{t.deck.exploring}</span>
+            )}
           </div>
-          {card.near_miss && <div className="deck-near-miss">{nearMissText(card.near_miss)}</div>}
-          {card.exploring && !card.near_miss && (
-            <div className="deck-exploring">{t.deck.exploring}</div>
-          )}
-          {card.reasons.length > 0 && (
-            <ul className="deck-reasons" aria-label={t.deck.why}>
-              {card.reasons.map((reason) => (
-                <li key={reason.aspect}>{reasonText(reason, point, label)}</li>
-              ))}
-            </ul>
-          )}
-          {open.length > 0 && (
-            <div className="card-open">{t.deck.possibleNote(open.join(', '))}</div>
-          )}
-          <button className="chip deck-details" onClick={() => onSelect(card.id)}>
-            {t.deck.details}
-          </button>
+          <div className="deck-card-body">
+            <div className="deck-headline">
+              <div>
+                <div className="card-price">
+                  {point.price != null ? formatPrice(point.price) : t.priceNotStated}
+                  <PerRoomTag flags={point.quality_flags} />
+                </div>
+                {point.neighborhood && <div className="deck-area">{point.neighborhood}</div>}
+              </div>
+              <button
+                className="deck-info"
+                onClick={() => onSelect(card.id)}
+                aria-label={t.deck.details}
+                title={t.deck.details}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <circle cx="12" cy="12" r="9.5" />
+                  <path d="M12 11v6M12 7.5v.5" />
+                </svg>
+              </button>
+            </div>
+            {facts.length > 0 && <div className="card-facts">{facts.join(' · ')}</div>}
+            {card.reasons.length > 0 && (
+              <ul className="deck-reasons" aria-label={t.deck.why}>
+                {card.reasons.map((reason) => (
+                  <li key={reason.aspect}>{reasonText(reason, point, label)}</li>
+                ))}
+              </ul>
+            )}
+            {open.length > 0 && (
+              <div className="card-open">{t.deck.possibleNote(open.join(', '))}</div>
+            )}
+          </div>
         </div>
       </div>
       {controls}
@@ -688,11 +865,6 @@ function Photo({ point }: { point: ListingPoint }) {
         <svg viewBox="0 0 32 32" aria-hidden="true">
           <path d="M6 15 16 7l10 8v11H6z" fill="currentColor" />
         </svg>
-      )}
-      {point.deal && (
-        <span className="card-deal" style={{ background: COLORS[point.deal] }}>
-          {t.legend[point.deal]}
-        </span>
       )}
     </div>
   )
