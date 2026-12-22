@@ -25,6 +25,11 @@ export function formatKey(key: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
+// A listing source's display name; one with no entry is shown from its key
+export function sourceName(source: string | null): string {
+  return source ? (t.sources[source] ?? formatKey(source)) : ''
+}
+
 export const propertyTypeLabel = (key: string) => t.propertyTypes[key] ?? formatKey(key)
 
 export const flagNote = (flag: string) => t.flagNotes[flag] ?? formatKey(flag)

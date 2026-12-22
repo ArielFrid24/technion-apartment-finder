@@ -33,7 +33,7 @@ import type {
 } from './api'
 import { NO_FILTERS } from './filters'
 import type { Filters } from './filters'
-import { featureLabel, formatPrice, openCondition, propertyTypeLabel } from './format'
+import { featureLabel, formatPrice, openCondition, propertyTypeLabel, sourceName } from './format'
 import { COLORS } from './mapStyle'
 import { t } from './strings'
 import { PerRoomTag, RoomsField } from './RoomsField'
@@ -1324,9 +1324,23 @@ function Shortlist({
               </span>
               {item.status === 'gone' && <span className="deck-gone-tag">{t.deck.gone}</span>}
             </button>
-            <button className="chip" onClick={() => remove(item)}>
-              {t.deck.remove}
-            </button>
+            <span className="deck-short-actions">
+              {item.source_url && (
+                <a
+                  className="chip"
+                  href={item.source_url}
+                  target="_blank"
+                  rel="noreferrer"
+                  aria-label={t.openOriginal(sourceName(item.source))}
+                  title={t.openOriginal(sourceName(item.source))}
+                >
+                  {t.deck.original} ↗
+                </a>
+              )}
+              <button className="chip" onClick={() => remove(item)}>
+                {t.deck.remove}
+              </button>
+            </span>
             <label className="deck-note">
               <span className="visually-hidden">{t.deck.note}</span>
               <textarea

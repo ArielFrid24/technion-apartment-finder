@@ -2068,6 +2068,15 @@ button {
   cursor: pointer;
 }
 
+.deck-short-actions {
+  display: flex;
+  gap: 6px;
+}
+
+.deck-short-actions a.chip {
+  text-decoration: none;
+}
+
 .deck-note {
   grid-column: 1 / -1;
 }

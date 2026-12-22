@@ -8,12 +8,12 @@ import {
   flagNote,
   formatDate,
   isStale,
-  formatKey,
   formatClimb,
   formatPrice,
   formatReason,
   formatWalk,
   propertyTypeLabel,
+  sourceName,
 } from './format'
 import { COLORS } from './mapStyle'
 import { t } from './strings'
@@ -114,7 +114,7 @@ function Details({
 
   // Only the features the ad states, in the order of the vocabulary
   const stated = featureNames.filter((f) => listing.features[f.key] === true)
-  const source = listing.source ? (t.sources[listing.source] ?? formatKey(listing.source)) : ''
+  const source = sourceName(listing.source)
 
   return (
     <>

@@ -274,6 +274,7 @@ const en = {
     note: 'Your note',
     notePlaceholder: 'Called? Viewing on…?',
     remove: 'Remove',
+    original: 'Original ad',
     saveFailed: 'Could not save. Try again.',
     learned: 'What I learned',
     learnedTitle: 'What your swipes say',
@@ -570,6 +571,7 @@ const he: typeof en = {
     note: 'הערה שלך',
     notePlaceholder: 'התקשרתי? צפייה ב…?',
     remove: 'להסיר',
+    original: 'למודעה',
     learned: 'מה למדתי',
     learnedTitle: 'מה ההחלקות שלך אומרות',
     learnedHelp:

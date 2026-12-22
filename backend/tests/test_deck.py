@@ -281,3 +281,19 @@ def test_a_card_carries_every_photo_of_its_ad(conn, client):  # noqa: F811
     )
     card = next(c for c in deck(conn).cards if c.id == a)
     assert card.images == ["https://example.invalid/1.jpg", "https://example.invalid/2.jpg"]
+
+
+def test_a_saved_flat_links_to_its_original_ad(conn, client):  # noqa: F811
+    linked = add_listing(conn)
+    unlinked = add_listing(conn)
+    conn.execute(
+        "INSERT INTO listing_sources (source, external_id, listing_id, url)"
+        " VALUES ('demo', %s, %s, 'https://example.invalid/ad')",
+        (f"test-{linked}", linked),
+    )
+    swipe(client, linked)
+    swipe(client, unlinked)
+    items = {item["listing_id"]: item for item in client.get("/api/shortlist").json()}
+    assert items[linked]["source"] == "demo"
+    assert items[linked]["source_url"] == "https://example.invalid/ad"
+    assert items[unlinked]["source_url"] is None

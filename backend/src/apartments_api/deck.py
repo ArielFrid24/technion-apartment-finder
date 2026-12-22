@@ -616,6 +616,9 @@ class ShortlistItem(BaseModel):
     deal: str | None
     image: str | None
     quality_flags: list[str]
+    # Where the ad was found, and a link to it there
+    source: str | None
+    source_url: str | None
 
 
 class AlreadySwiped(Exception):
@@ -711,9 +714,15 @@ SHORTLIST = """
            (SELECT min(w.walk_minutes)::float FROM listing_walks w
             WHERE w.listing_id = l.id) AS walk_minutes,
            (SELECT deal FROM price_estimates p WHERE p.listing_id = l.id) AS deal,
-           l.image_urls ->> 0 AS image, l.quality_flags
+           l.image_urls ->> 0 AS image, l.quality_flags,
+           src.source, src.url AS source_url
     FROM swipes s
     JOIN listings l ON l.id = s.listing_id
+    -- The same source the listing panel links to: the first by name
+    LEFT JOIN LATERAL (
+        SELECT source, url FROM listing_sources
+        WHERE listing_id = l.id ORDER BY source LIMIT 1
+    ) src ON true
     WHERE s.decision = 'right'
     ORDER BY s.swiped_at DESC, s.id DESC
 """

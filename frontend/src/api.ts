@@ -341,6 +341,8 @@ export interface ShortlistItem {
   deal: 'good_deal' | 'fair' | 'expensive' | null
   image: string | null
   quality_flags: string[]
+  source: string | null
+  source_url: string | null
 }
 
 async function sendJson<T>(path: string, method: string, body?: unknown): Promise<T> {
