@@ -260,7 +260,7 @@ export default function App() {
                   setSideOpen(true)
                 }}
               >
-                {TAB_NAMES[name]}
+                {name === 'deck' ? <RooMateName /> : TAB_NAMES[name]}
               </button>
             ))}
             <button
@@ -333,6 +333,19 @@ export default function App() {
 }
 
 const TAB_NAMES: Record<Tab, string> = { list: t.tabList, deck: t.tabDeck, chat: t.tabChat }
+
+/** RooMate with its capital M in the deck's red: "roommate", with a Roo and a Mate */
+function RooMateName() {
+  const at = t.tabDeck.indexOf('M', 1)
+  if (at < 0) return <>{t.tabDeck}</>
+  return (
+    <>
+      {t.tabDeck.slice(0, at)}
+      <span className="roo-m">{t.tabDeck[at]}</span>
+      {t.tabDeck.slice(at + 1)}
+    </>
+  )
+}
 
 // What a failed search keeps: nothing, so no stale answer is shown as current
 const NOTHING = new Map<number, Found>()

@@ -243,6 +243,10 @@ const en = {
     shortlist: (n: number) => `Shortlist (${n})`,
     backToDeck: 'Back to the cards',
     reset: 'Start over',
+    profile: 'The whole flat',
+    profileClose: 'Back to the card',
+    profileWalks: 'Walking',
+    moreDetails: 'All the details, and the ad',
     resetConfirm:
       'Start over from nothing? This forgets your preferences, every swipe, the shortlist with its notes and everything learnt from your swipes. It cannot be undone.',
     resetFailed: 'Could not start over. Check that the site is running and try again.',
@@ -536,6 +540,10 @@ const he: typeof en = {
     shortlist: (n) => `שמורות (${n})`,
     backToDeck: 'חזרה לכרטיסים',
     reset: 'להתחיל מחדש',
+    profile: 'הדירה כולה',
+    profileClose: 'חזרה לכרטיס',
+    profileWalks: 'הליכה',
+    moreDetails: 'כל הפרטים והמודעה',
     resetConfirm:
       'להתחיל מחדש מאפס? זה ימחק את ההעדפות, כל ההחלקות, הרשימה השמורה עם ההערות וכל מה שנלמד מההחלקות. אי אפשר לבטל את זה.',
     resetFailed: 'לא הצלחנו להתחיל מחדש. כדאי לבדוק שהאתר פועל ולנסות שוב.',

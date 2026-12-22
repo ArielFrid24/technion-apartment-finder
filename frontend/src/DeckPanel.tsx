@@ -15,6 +15,7 @@ import {
   undoSwipe,
 } from './api'
 import { FIXTURES, POINTS, fixtureDeck, fixtureName } from './deckFixtures'
+import DeckProfile from './DeckProfile'
 import type { Fixture } from './deckFixtures'
 import type {
   DeckCard,
@@ -651,9 +652,22 @@ function Cards({
     }
   }, [askWhy])
 
+  // The top card opened into its whole profile; a new card closes it
+  const [profileFor, setProfileFor] = useState<number | null>(null)
+  const profileOpen = card != null && profileFor === card.id
+  const infoRef = useRef<HTMLButtonElement>(null)
+  function openProfile() {
+    if (card && !flying.current) setProfileFor(card.id)
+  }
+  function closeProfile() {
+    setProfileFor(null)
+    // Back to where the profile was opened from
+    requestAnimationFrame(() => infoRef.current?.focus())
+  }
+
   // The keys, while this tab is showing and no field has the focus
-  const keys = useRef({ decide, undo, flyOut, stepPhoto })
-  keys.current = { decide, undo, flyOut, stepPhoto }
+  const keys = useRef({ decide, undo, flyOut, stepPhoto, profileOpen, closeProfile })
+  keys.current = { decide, undo, flyOut, stepPhoto, profileOpen, closeProfile }
   useEffect(() => {
     if (!active) return
     const onKey = (event: KeyboardEvent) => {
@@ -662,6 +676,10 @@ function Cards({
       if (event.key === 'ArrowRight') keys.current.flyOut('right', 0, true)
       else if (event.key === 'ArrowLeft') keys.current.flyOut('left', 0, true)
       else if (event.key === 'Backspace') keys.current.undo()
+      else if (event.key === 'Escape' && keys.current.profileOpen) keys.current.closeProfile()
+      // In the open profile the up and down keys scroll it, as on any page
+      else if (keys.current.profileOpen && (event.key === 'ArrowUp' || event.key === 'ArrowDown'))
+        return
       else if (event.key === 'ArrowDown') keys.current.stepPhoto(1)
       else if (event.key === 'ArrowUp') keys.current.stepPhoto(-1)
       else return
@@ -681,8 +699,10 @@ function Cards({
     pointer: number
     x0: number
     dx: number
-    // Pressed on the photo and not moved yet: a tap there steps through the photos
+    // Not moved yet: a tap on the photo steps through the photos, one on the words opens
+    // the whole profile
     tap: boolean
+    onWords: boolean
     moves: { x: number; t: number }[]
   } | null>(null)
   // A card on its way out: nothing else may start until it has gone
@@ -752,7 +772,8 @@ function Cards({
     event.currentTarget.setPointerCapture(event.pointerId)
     gesture.current = {
       pointer: event.pointerId,
-      tap: !(event.target as HTMLElement).closest('.deck-card-body'),
+      tap: true,
+      onWords: Boolean((event.target as HTMLElement).closest('.deck-card-body')),
       x0: event.clientX,
       dx: 0,
       moves: [{ x: event.clientX, t: event.timeStamp }],
@@ -781,7 +802,10 @@ function Cards({
       Math.abs(velocity) >= FLICK_SPEED &&
       Math.abs(g.dx) >= FLICK_DISTANCE &&
       Math.sign(velocity) === Math.sign(g.dx)
-    if (g.tap) {
+    if (g.tap && g.onWords) {
+      settle()
+      openProfile()
+    } else if (g.tap) {
       // The side the reading ends on goes forward: the left in Hebrew, the right in English
       const box = event.currentTarget.getBoundingClientRect()
       const onLeft = event.clientX < box.left + box.width / 2
@@ -958,8 +982,9 @@ function Cards({
                 {point.neighborhood && <div className="deck-area">{point.neighborhood}</div>}
               </div>
               <button
+                ref={infoRef}
                 className="deck-info"
-                onClick={() => onSelect(card.id)}
+                onClick={openProfile}
                 aria-label={t.deck.details}
                 title={t.deck.details}
               >
@@ -982,6 +1007,19 @@ function Cards({
             )}
           </div>
         </div>
+        {profileOpen && (
+          <DeckProfile
+            // Not the card's own key: siblings sharing a key leave a stale card behind
+            key={`profile-${card.id}`}
+            point={point}
+            images={images}
+            reasons={card.reasons.map((reason) => reasonText(reason, point, label))}
+            label={label}
+            controls={controls}
+            onClose={closeProfile}
+            onMore={() => onSelect(card.id)}
+          />
+        )}
       </div>
       {askWhy !== null && (
         <div className="deck-why" role="group" aria-label={t.deck.whyNot} ref={whyRef}>
@@ -993,7 +1031,7 @@ function Cards({
           ))}
         </div>
       )}
-      {controls}
+      {!profileOpen && controls}
       {done.length > 0 && (
         <div className="deck-undo-bar">
           <span>{done.at(-1)!.right ? t.deck.kept : t.deck.skipped}</span>

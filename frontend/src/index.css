@@ -14,6 +14,12 @@
   --pass: #ff6b6b;
   --pass-ink: #e0475b;
   --accent-bright: #19a39b;
+  /* RooMate's own red, used only in its tab: white icons on it reach 3.2 to 4.4:1 */
+  --roo: #e8254f;
+  --roo-coral: #f45d48;
+  /* As text: 5.0:1 on white, 5.2:1 on the dark of the active tab */
+  --roo-ink: #d81b46;
+  --roo-on-dark: #ff6b85;
   --shadow: 0 6px 24px rgba(18, 48, 46, 0.16);
   --shadow-soft: 0 2px 10px rgba(18, 48, 46, 0.1);
   --radius: 14px;
@@ -258,12 +264,12 @@ button {
   font-size: 13px;
 }
 
-/* A flat kept in RooMate: a heart over its pin */
+/* A flat kept in RooMate: a heart over its pin, in RooMate's red */
 .map-saved {
   display: block;
   width: 18px;
   height: 18px;
-  fill: var(--keep);
+  fill: var(--roo);
   stroke: #ffffff;
   stroke-width: 2;
   filter: drop-shadow(0 1px 1px rgba(0, 0, 0, 0.3));
@@ -274,7 +280,7 @@ button {
   display: block;
   width: 56px;
   height: 56px;
-  border: 3px solid var(--accent);
+  border: 3px solid var(--roo);
   border-radius: 50%;
   pointer-events: none;
 }
@@ -1062,6 +1068,14 @@ button {
   color: #ffffff;
 }
 
+.roo-m {
+  color: var(--roo-ink);
+}
+
+.tab-on .roo-m {
+  color: var(--roo-on-dark);
+}
+
 @media (hover: hover) {
   .tab-on:hover {
     background: var(--ink);
@@ -1751,7 +1765,7 @@ button {
 
 .deck-stamp-keep {
   left: 22px;
-  color: var(--keep);
+  color: var(--roo-on-dark);
   transform: rotate(-14deg);
 }
 
@@ -1939,7 +1953,7 @@ button {
 
 .deck-yes {
   color: #ffffff;
-  background: linear-gradient(145deg, var(--accent-bright), var(--accent));
+  background: linear-gradient(145deg, var(--roo), var(--roo-coral));
 }
 
 .deck-yes svg {
@@ -2218,4 +2232,190 @@ button {
 .dev-data-switch a[aria-current] {
   background: #ffffff;
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
+}
+
+/* The top card opened into the whole flat: photos large, the facts between them, and the
+   buttons on a frosted bar that stays at the bottom while it scrolls */
+.deck-profile {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border-radius: 20px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .deck-profile {
+    animation: deck-profile-in 200ms cubic-bezier(0.2, 0.8, 0.3, 1);
+  }
+}
+
+@keyframes deck-profile-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+}
+
+.deck-profile-photo {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  max-height: 70%;
+  object-fit: cover;
+  background: var(--accent-soft);
+}
+
+.deck-profile > .deck-profile-photo:first-of-type {
+  border-radius: 20px 20px 0 0;
+}
+
+.deck-profile-close {
+  position: sticky;
+  top: 10px;
+  z-index: 1;
+  float: inline-end;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin: 10px 10px -54px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--roo);
+  color: #ffffff;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
+}
+
+.deck-profile-close svg {
+  width: 24px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.deck-profile-close:focus-visible {
+  outline: 3px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.deck-profile-head,
+.deck-profile-section,
+.deck-profile-basics,
+.deck-profile-wait {
+  margin: 0;
+  padding: 14px 18px;
+}
+
+.deck-profile-head {
+  padding-top: 16px;
+}
+
+.deck-profile-price {
+  margin: 0;
+  font-size: 28px;
+  font-weight: 800;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.deck-profile-price span {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--ink-soft);
+}
+
+.deck-profile-address {
+  margin: 4px 0 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+
+.deck-profile-section {
+  border-top: 1px solid var(--line);
+}
+
+.deck-profile-section h3 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: var(--ink-soft);
+}
+
+.deck-profile-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deck-profile-chips li {
+  padding: 5px 12px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: 14px;
+}
+
+.deck-profile-why {
+  margin-top: 10px;
+}
+
+.deck-profile-why li {
+  border-color: transparent;
+  background: #fde8ec;
+  color: #a3123a;
+}
+
+.deck-profile-text {
+  margin: 0;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+}
+
+.deck-profile-walks {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deck-profile-walks li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.deck-profile-muted {
+  margin: 6px 0 0;
+  color: var(--ink-soft);
+  font-size: 13px;
+}
+
+/* The buttons stay in reach at the bottom, on frosted glass over the scrolling flat */
+.deck-profile-bar {
+  position: sticky;
+  bottom: 0;
+  padding: 10px 0 12px;
+  background: rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+  border-top: 1px solid rgba(18, 48, 46, 0.08);
+}
+
+.deck-profile-bar .deck-controls {
+  position: static;
+  padding: 0;
+  background: none;
 }

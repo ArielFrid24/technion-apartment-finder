@@ -333,7 +333,7 @@ function Gallery({ urls }: { urls: string[] }) {
  * The usual price range for flats like this one, as a band on a line, and this flat's
  * asking price as a marker in the colour of the verdict.
  */
-function PriceBar({ estimate, price }: { estimate: PriceEstimate; price: number | null }) {
+export function PriceBar({ estimate, price }: { estimate: PriceEstimate; price: number | null }) {
   const lowest = Math.min(estimate.low, price ?? estimate.low)
   const highest = Math.max(estimate.high, price ?? estimate.high)
   const margin = (highest - lowest) * 0.18 || 200
