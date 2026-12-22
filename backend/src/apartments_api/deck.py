@@ -128,6 +128,8 @@ class Card(BaseModel):
     # Shown to learn rather than because it is thought best
     exploring: bool = False
     near_miss: NearMiss | None = None
+    # Every photo of the ad, in its order; the first is the one the map and list show
+    images: list[str] = []
 
 
 class Deck(BaseModel):
@@ -181,8 +183,21 @@ def build_deck(
     swiped = {row["listing_id"] for row in conn.execute("SELECT listing_id FROM swipes")}
     pool = [f for f in _passing(conn, request.must) if f.id not in swiped]
     if request.policy == "fixed":
-        return _fixed_deck(conn, request, pool, len(swiped))
-    return _learning_deck(conn, request, pool, swiped, rng or np.random.default_rng())
+        deck = _fixed_deck(conn, request, pool, len(swiped))
+    else:
+        deck = _learning_deck(conn, request, pool, swiped, rng or np.random.default_rng())
+    return _with_images(conn, deck)
+
+
+def _with_images(conn: psycopg.Connection, deck: Deck) -> Deck:
+    """Give each card all the photos of its ad."""
+    rows = conn.execute(
+        "SELECT id, image_urls FROM listings WHERE id = ANY(%s)", ([c.id for c in deck.cards],)
+    )
+    images = {row["id"]: row["image_urls"] or [] for row in rows}
+    for card in deck.cards:
+        card.images = images.get(card.id, [])
+    return deck
 
 
 ASPECTS = """

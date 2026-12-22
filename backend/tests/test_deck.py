@@ -7,6 +7,7 @@ deck is limited to the test city, so the real data and real swipes are left alon
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
+from psycopg.types.json import Jsonb
 from test_search import CITY, add_listing, conn  # noqa: F401  (conn is a fixture)
 
 from apartments_api.db import get_conn, get_log_conn
@@ -270,3 +271,13 @@ def test_starting_over_forgets_every_swipe(fresh, client):
     assert client.delete("/api/swipes").json() == {"deleted": 2}
     assert client.get("/api/swipes/last").json() is None
     assert client.get("/api/shortlist").json() == []
+
+
+def test_a_card_carries_every_photo_of_its_ad(conn, client):  # noqa: F811
+    a = add_listing(conn)
+    conn.execute(
+        "UPDATE listings SET image_urls = %s WHERE id = %s",
+        (Jsonb(["https://example.invalid/1.jpg", "https://example.invalid/2.jpg"]), a),
+    )
+    card = next(c for c in deck(conn).cards if c.id == a)
+    assert card.images == ["https://example.invalid/1.jpg", "https://example.invalid/2.jpg"]

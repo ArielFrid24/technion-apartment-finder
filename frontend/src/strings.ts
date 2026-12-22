@@ -250,7 +250,7 @@ const en = {
     yes: 'Keep it',
     undo: 'Undo',
     details: 'Details',
-    keys: 'Keys: ← skip, → keep, Backspace undo',
+    keys: 'Keys: ← skip, → keep, ↑ ↓ photos, Backspace undo',
     why: 'Why this one',
     reasons: {
       price: (price: string) => `Low rent for your search: ${price}`,
@@ -543,7 +543,7 @@ const he: typeof en = {
     yes: 'לשמור',
     undo: 'ביטול',
     details: 'פרטים',
-    keys: 'מקשים: ← לדלג, → לשמור, Backspace לבטל',
+    keys: 'מקשים: ← לדלג, → לשמור, ↑ ↓ תמונות, Backspace לבטל',
     why: 'למה הדירה הזאת',
     reasons: {
       price: (price) => `מחיר נמוך לחיפוש שלך: ${price}`,

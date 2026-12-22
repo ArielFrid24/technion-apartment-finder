@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   fetchDestinations,
   fetchFeatureNames,
   fetchHealth,
   fetchListingPoints,
+  fetchShortlist,
   fetchWalkAreas,
 } from './api'
 import type {
@@ -44,7 +45,8 @@ export default function App() {
   // The listings of the assistant's latest answer, picked out on the map
   const [highlightedIds, setHighlightedIds] = useState<number[]>([])
   // A listing to fly to: picked in the chat or in the list
-  const [focus, setFocus] = useState<{ id: number; at: number } | null>(null)
+  // The listing the map flies to: picked in the chat, or RooMate's card on top
+  const [focus, setFocus] = useState<{ id: number; at: number; from?: 'deck' } | null>(null)
   const [hoveredId, setHoveredId] = useState<number | null>(null)
   const [bounds, setBounds] = useState<Bounds | null>(null)
   const [filters, setFilters] = useState<Filters>(NO_FILTERS)
@@ -135,6 +137,24 @@ export default function App() {
     return cards.sort(ORDER[sort])
   }, [visible, bounds, filtered, sort])
 
+  // RooMate's card on top: the map flies to it and its pin pulses. Stable, because the deck
+  // calls it from an effect
+  const showCard = useCallback((ids: number[]) => {
+    setHighlightedIds(ids)
+    const id = ids[0]
+    if (ids.length === 1) {
+      setFocus((now) => (now?.id === id ? now : { id, at: Date.now(), from: 'deck' }))
+    }
+  }, [])
+
+  // The flats kept in RooMate, marked with a heart on the map in every tab
+  const [savedIds, setSavedIds] = useState<number[]>([])
+  const refreshSaved = useCallback(() => {
+    fetchShortlist()
+      .then((items) => setSavedIds(items.map((item) => item.listing_id)))
+      .catch(() => {})
+  }, [])
+
   if (error) {
     return (
       <main className="status">
@@ -206,6 +226,7 @@ export default function App() {
           selectedId={selectedId}
           hoveredId={hoveredId}
           highlightedIds={highlightedIds}
+          savedIds={savedIds}
           focus={focus}
           onSelect={(id) => {
             setSelectedId(id)
@@ -224,7 +245,9 @@ export default function App() {
           onToggleWalkAreas={() => setShowWalkAreas(!showWalkAreas)}
         />
 
-        <aside className={`side${sideOpen ? '' : ' side-closed'}`}>
+        <aside
+          className={`side${sideOpen ? '' : ' side-closed'}${tab === 'deck' ? ' side-wide' : ''}`}
+        >
           <div className="tabs" role="tablist">
             {(['list', 'deck', 'chat'] as const).map((name) => (
               <button
@@ -270,7 +293,8 @@ export default function App() {
               featureNames={featureNames}
               active={sideOpen && tab === 'deck'}
               onSelect={pick}
-              onHighlight={setHighlightedIds}
+              onHighlight={showCard}
+              onSavedChange={refreshSaved}
             />
           </div>
           <div className="side-body" hidden={tab !== 'chat'}>

@@ -272,6 +272,8 @@ export interface DeckCard {
   /** Shown to learn the person's taste rather than because it is thought best */
   exploring: boolean
   near_miss: NearMiss | null
+  /** Every photo of the ad, in its order */
+  images: string[]
 }
 
 export interface Deck {

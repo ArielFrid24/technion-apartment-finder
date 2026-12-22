@@ -56,6 +56,8 @@ const BACK_DROP = 14
 const FLING_EASE = 'cubic-bezier(0.2, 0.8, 0.3, 1)'
 // Back to the middle after a short drag: quick, settling without overshoot
 const SNAP_EASE = 'cubic-bezier(0.2, 0, 0, 1)'
+// A press that moves less than this, in pixels, is a tap on the photo, not a drag
+const TAP_SLOP = 6
 
 // Development only: a fixture in place of the real deck (?data=worst), which never sends a
 // swipe to the server
@@ -122,6 +124,8 @@ interface Props {
   active: boolean
   onSelect: (id: number) => void
   onHighlight: (ids: number[]) => void
+  /** The shortlist changed: a flat was kept, moved, undone or all were forgotten */
+  onSavedChange: () => void
 }
 
 type View = 'setup' | 'deck' | 'learned' | 'shortlist'
@@ -132,6 +136,7 @@ export default function DeckPanel({
   active,
   onSelect,
   onHighlight,
+  onSavedChange,
 }: Props) {
   const [preferences, setPreferences] = useState<Preferences | null>(loadPreferences)
   const [view, setView] = useState<View>(preferences ? 'deck' : 'setup')
@@ -154,6 +159,11 @@ export default function DeckPanel({
       .then((items) => setShortlistCount(items.length))
       .catch(() => {})
   }, [])
+
+  // Every change to the shortlist changes its count, so the map's hearts follow the count
+  useEffect(() => {
+    if (shortlistCount !== null) onSavedChange()
+  }, [shortlistCount, onSavedChange])
 
   function keep(next: Preferences) {
     setPreferences(next)
@@ -238,10 +248,15 @@ export default function DeckPanel({
         <Learned preferences={preferences} label={label} onChange={keep} />
       )}
       {view === 'shortlist' && <Shortlist onSelect={onSelect} onCount={setShortlistCount} />}
-      {import.meta.env.DEV && <DataSwitch />}
+      {SHOW_DATA_SWITCH && <DataSwitch />}
     </div>
   )
 }
+
+// The switch takes room from the card, so it shows only when the address asks: ?dev or ?data=…
+const SHOW_DATA_SWITCH =
+  import.meta.env.DEV &&
+  (FIXTURE !== null || new URLSearchParams(window.location.search).has('dev'))
 
 /** Development only: which data the deck shows. Each choice reloads with ?data=… */
 function DataSwitch() {
@@ -256,6 +271,8 @@ function DataSwitch() {
     <nav className="dev-data-switch" aria-label="Development data">
       {options.map(([name, text]) => {
         const url = new URL(window.location.href)
+        // Keeps the switch on the page after a choice
+        url.searchParams.set('dev', '')
         if (name) url.searchParams.set('data', name)
         else url.searchParams.delete('data')
         return (
@@ -452,6 +469,8 @@ function Cards({
           reasons: [],
           propensity: last.propensity ?? 1,
           exploring: false,
+          // Not kept with the swipe: an undone card shows the ad's first photo
+          images: [],
           near_miss: last.near_miss,
         }
         swipedHere.current.add(card.id)
@@ -509,6 +528,31 @@ function Cards({
 
   const card = cards[0]
   const point = card ? points.get(card.id) : undefined
+  // Which photo of the top card is showing; a new card starts at its first
+  const [photoAt, setPhotoAt] = useState({ id: 0, index: 0 })
+  const images = useMemo(() => {
+    if (card?.images.length) return card.images
+    return point?.image ? [point.image] : []
+  }, [card, point])
+  const photo = card && photoAt.id === card.id ? photoAt.index : 0
+
+  /** Go to the next photo (+1) or back (-1), stopping at either end. */
+  function stepPhoto(by: 1 | -1) {
+    if (!card || flying.current) return
+    const index = Math.max(0, Math.min(images.length - 1, photo + by))
+    if (index === photo) return
+    setPhotoAt({ id: card.id, index })
+    setAnnouncement(t.photoCount(index + 1, images.length))
+  }
+
+  // The photo after the one showing is fetched ahead, so a tap shows it at once
+  useEffect(() => {
+    const ahead = images[photo + 1]
+    if (!ahead) return
+    const img = new Image()
+    img.referrerPolicy = 'no-referrer'
+    img.src = ahead
+  }, [images, photo])
 
   useEffect(() => {
     if (active && card) onHighlight([card.id])
@@ -608,8 +652,8 @@ function Cards({
   }, [askWhy])
 
   // The keys, while this tab is showing and no field has the focus
-  const keys = useRef({ decide, undo, flyOut })
-  keys.current = { decide, undo, flyOut }
+  const keys = useRef({ decide, undo, flyOut, stepPhoto })
+  keys.current = { decide, undo, flyOut, stepPhoto }
   useEffect(() => {
     if (!active) return
     const onKey = (event: KeyboardEvent) => {
@@ -618,6 +662,8 @@ function Cards({
       if (event.key === 'ArrowRight') keys.current.flyOut('right', 0, true)
       else if (event.key === 'ArrowLeft') keys.current.flyOut('left', 0, true)
       else if (event.key === 'Backspace') keys.current.undo()
+      else if (event.key === 'ArrowDown') keys.current.stepPhoto(1)
+      else if (event.key === 'ArrowUp') keys.current.stepPhoto(-1)
       else return
       event.preventDefault()
     }
@@ -635,6 +681,8 @@ function Cards({
     pointer: number
     x0: number
     dx: number
+    // Pressed on the photo and not moved yet: a tap there steps through the photos
+    tap: boolean
     moves: { x: number; t: number }[]
   } | null>(null)
   // A card on its way out: nothing else may start until it has gone
@@ -704,6 +752,7 @@ function Cards({
     event.currentTarget.setPointerCapture(event.pointerId)
     gesture.current = {
       pointer: event.pointerId,
+      tap: !(event.target as HTMLElement).closest('.deck-card-body'),
       x0: event.clientX,
       dx: 0,
       moves: [{ x: event.clientX, t: event.timeStamp }],
@@ -715,6 +764,7 @@ function Cards({
     const g = gesture.current
     if (!g || event.pointerId !== g.pointer) return
     g.dx = event.clientX - g.x0
+    if (Math.abs(g.dx) > TAP_SLOP) g.tap = false
     g.moves.push({ x: event.clientX, t: event.timeStamp })
     // The speed at release is over the last tenth of a second
     while (g.moves.length > 2 && event.timeStamp - g.moves[0].t > 100) g.moves.shift()
@@ -731,7 +781,14 @@ function Cards({
       Math.abs(velocity) >= FLICK_SPEED &&
       Math.abs(g.dx) >= FLICK_DISTANCE &&
       Math.sign(velocity) === Math.sign(g.dx)
-    if (Math.abs(g.dx) >= SWIPE_DISTANCE || flick) {
+    if (g.tap) {
+      // The side the reading ends on goes forward: the left in Hebrew, the right in English
+      const box = event.currentTarget.getBoundingClientRect()
+      const onLeft = event.clientX < box.left + box.width / 2
+      const rtl = getComputedStyle(event.currentTarget).direction === 'rtl'
+      settle()
+      stepPhoto(onLeft === rtl ? 1 : -1)
+    } else if (Math.abs(g.dx) >= SWIPE_DISTANCE || flick) {
       flyOut(g.dx > 0 ? 'right' : 'left', Math.abs(velocity))
     } else {
       settle()
@@ -852,7 +909,7 @@ function Cards({
       <div className="deck-stage">
         {nextPoint && (
           <div className="deck-card deck-card-back" ref={backRef} key={`back-${next.id}`}>
-            <Photo point={nextPoint} />
+            <Photo src={next.images[0] ?? nextPoint.image} />
           </div>
         )}
         <div
@@ -864,7 +921,14 @@ function Cards({
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
         >
-          <Photo point={point} />
+          <Photo key={images[photo] ?? ''} src={images[photo] ?? null} />
+          {images.length > 1 && (
+            <div className="deck-photo-bars" aria-hidden="true">
+              {images.map((_, i) => (
+                <span key={i} className={i === photo ? 'deck-photo-bar-on' : undefined} />
+              ))}
+            </div>
+          )}
           <span className="deck-stamp deck-stamp-keep" ref={keepRef} aria-hidden="true">
             {t.deck.stampKeep}
           </span>
@@ -986,13 +1050,13 @@ function nearMissText(miss: NearMiss): string {
   }
 }
 
-function Photo({ point }: { point: ListingPoint }) {
+function Photo({ src }: { src: string | null }) {
   const [failed, setFailed] = useState(false)
   return (
     <div className="deck-photo">
-      {point.image && !failed ? (
+      {src && !failed ? (
         <img
-          src={point.image}
+          src={src}
           alt=""
           draggable={false}
           // The ad's own photo, from its site; sent without saying which page asked

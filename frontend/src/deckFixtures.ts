@@ -76,6 +76,7 @@ const card: Omit<DeckCard, 'id'> = {
   propensity: 0.5,
   exploring: false,
   near_miss: null,
+  images: [],
 }
 
 const CARDS: DeckCard[] = [
@@ -85,6 +86,8 @@ const CARDS: DeckCard[] = [
     // Every tag at once, and the most reasons a card can have
     near_miss: { limit: 'price', by: 1636 },
     exploring: true,
+    // The most photos an ad has, none of which load
+    images: Array.from({ length: 15 }, (_, i) => `https://example.invalid/${i}.jpg`),
     reasons: [
       {
         aspect: 'features',

@@ -56,9 +56,11 @@ interface Props {
   hoveredId: number | null
   /** Listings to pick out, such as the assistant's answer; the map zooms to show them */
   highlightedIds: number[]
+  /** Flats kept in RooMate: a heart over each pin */
+  savedIds: number[]
   /** A listing to fly to, picked outside the map (from the chat). `at` makes a second
    * click on the same listing fly again. */
-  focus: { id: number; at: number } | null
+  focus: { id: number; at: number; from?: 'deck' } | null
   /** One listing was clicked, or the empty map (null) */
   onSelect: (id: number | null) => void
   /** A group of listings that share one spot on the map was clicked */
@@ -76,6 +78,7 @@ export default function ListingsMap({
   selectedId,
   hoveredId,
   highlightedIds,
+  savedIds,
   focus,
   onSelect,
   onSelectGroup,
@@ -104,6 +107,19 @@ export default function ListingsMap({
     )
     return { type: 'FeatureCollection', features: [...highlighted.features, ...extra] }
   }, [highlighted, highlightedIds, listings, selectedId, hoveredId])
+
+  const pulse = useMemo(() => {
+    if (focus?.from !== 'deck') return null
+    const feature = listings.features.find((f) => f.properties.id === focus.id)
+    if (!feature) return null
+    const [lon, lat] = feature.geometry.coordinates
+    return { key: focus.at, lon, lat }
+  }, [focus, listings])
+
+  const saved = useMemo(() => {
+    const wanted = new Set(savedIds)
+    return listings.features.filter((feature) => wanted.has(feature.properties.id))
+  }, [savedIds, listings])
 
   const spotlightStyle = useMemo(
     () => spotlightLayer(selectedId, hoveredId),
@@ -139,8 +155,9 @@ export default function ListingsMap({
     )
   }, [highlighted, highlightedIds.length])
 
-  // Fly to a listing picked in the chat: a smooth zoom out, glide and zoom in, ending with the
-  // listing in the middle of the space the panels leave free
+  // Fly to a listing picked in the chat or put on top in RooMate: a smooth zoom out, glide and
+  // zoom in, ending with the listing in the middle of the space the panels leave free. RooMate's
+  // flight is shorter, since it comes after every swipe
   useEffect(() => {
     const map = mapRef.current
     if (!map || !focus) return
@@ -156,7 +173,8 @@ export default function ListingsMap({
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
       map.jumpTo(camera)
     } else {
-      map.flyTo({ ...camera, duration: 1600, curve: 1.6, essential: true })
+      const duration = focus.from === 'deck' ? 1000 : 1600
+      map.flyTo({ ...camera, duration, curve: 1.6, essential: true })
     }
   }, [focus, listings])
 
@@ -261,6 +279,27 @@ export default function ListingsMap({
         position={t.dir === 'rtl' ? 'bottom-left' : 'bottom-right'}
         showCompass={false}
       />
+      {pulse && (
+        // A ring on RooMate's card, so the eye finds it after the flight; a new card restarts it
+        <Marker key={pulse.key} longitude={pulse.lon} latitude={pulse.lat} anchor="center">
+          <span className="map-pulse" aria-hidden="true" />
+        </Marker>
+      )}
+      {saved.map((feature) => (
+        <Marker
+          key={feature.properties.id}
+          longitude={feature.geometry.coordinates[0]}
+          latitude={feature.geometry.coordinates[1]}
+          anchor="bottom"
+          // Just above the price pill, which is centred on the spot
+          offset={[0, -11]}
+          style={{ pointerEvents: 'none' }}
+        >
+          <svg className="map-saved" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 20.5 4.2 12.9a4.9 4.9 0 0 1 7-7l.8.8.8-.8a4.9 4.9 0 0 1 7 7z" />
+          </svg>
+        </Marker>
+      ))}
       {destinations.map((destination) => (
         <Marker
           key={destination.id}
@@ -281,6 +320,12 @@ export default function ListingsMap({
  * lower part of the screen.
  */
 function clearOfPanels() {
-  if (window.innerWidth > 900) return { top: 80, bottom: 60, left: 440, right: 440 }
+  if (window.innerWidth > 900) {
+    // The side panel's width varies (RooMate widens it); the listing panel opposite is 400px
+    const side = document.querySelector('.side')?.getBoundingClientRect()
+    const clear = side ? Math.round(side.width) + 40 : 440
+    const onRight = !side || side.left > window.innerWidth / 2
+    return { top: 80, bottom: 60, left: onRight ? 440 : clear, right: onRight ? clear : 440 }
+  }
   return { top: 60, bottom: Math.round(window.innerHeight * 0.7) + 20, left: 40, right: 40 }
 }
