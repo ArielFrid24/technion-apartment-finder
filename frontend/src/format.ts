@@ -13,6 +13,12 @@ export const formatPrice = (price: number) => shekels.format(price)
 
 export const formatCount = (count: number) => count.toLocaleString(t.locale)
 
+/** A condition the ad leaves open, in words: a feature by its label, a field by its name. */
+export function openCondition(condition: string, label: (key: string) => string): string {
+  if (condition.startsWith('feature:')) return label(condition.slice('feature:'.length))
+  return t.conditions[condition] ?? formatKey(condition)
+}
+
 /** A fallback for a key with no translation: "garden_apartment" -> "Garden apartment" */
 export function formatKey(key: string): string {
   const words = key.replaceAll('_', ' ')

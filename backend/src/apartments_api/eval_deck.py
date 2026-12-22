@@ -49,12 +49,16 @@ Run: uv run python -m apartments_api.eval_deck --people 200
 
 import argparse
 import json
+import os
 from collections.abc import Sequence
 from dataclasses import dataclass
 
 import numpy as np
+from psycopg.rows import dict_row
 
 from . import deck_model as model
+from .db import _connect
+from .deck import FLATS, _flat
 
 POLICIES = ("random", "form", "greedy", "thompson", "thompson-0.5", "thompson-0.25")
 # Tempered Thompson sampling: draws from the posterior with its spread scaled by this much,
@@ -80,10 +84,6 @@ class Person:
     truth: np.ndarray  # the true taste, one weight per column
     hidden: list[tuple[int, float]]  # the never-stated tastes: column, true weight
     luck: np.ndarray  # one uniform number per flat: a right swipe when below the true chance
-
-
-def _sigmoid(z: np.ndarray) -> np.ndarray:
-    return np.exp(-np.logaddexp(0, -z))
 
 
 def make_person(
@@ -126,7 +126,7 @@ def make_person(
     for _ in range(50):
         mid = (low + high) / 2
         truth[index["bias"]] = mid
-        low, high = (mid, high) if _sigmoid(x[pool] @ truth).mean() < BASE_RATE else (low, mid)
+        low, high = (mid, high) if model.sigmoid(x[pool] @ truth).mean() < BASE_RATE else (low, mid)
     return Person(priorities, nice, pool, truth, hidden, rng.random(len(x)))
 
 
@@ -142,7 +142,7 @@ def run(
     start = model.prior(space, person.priorities, person.nice_to_have)
     belief = start
     left = list(person.pool)
-    chance = _sigmoid(x @ person.truth)
+    chance = model.sigmoid(x @ person.truth)
     shown: list[int] = []
     kept: list[float] = []
     for _ in range(min(cards, len(left))):
@@ -159,8 +159,7 @@ def run(
         shown.append(pick)
         kept.append(1.0 if person.luck[pick] < chance[pick] else 0.0)
         if policy == "greedy" or policy in TEMPER:
-            rows = x[shown]
-            belief = model.fit(start, rows, np.array(kept), np.ones(len(shown)))
+            belief = model.fit(start, x[shown], np.array(kept), np.ones(len(shown)))
     best = np.sort(chance[person.pool])[::-1][: len(shown)]
     found = 0
     for i, weight in person.hidden:
@@ -260,13 +259,6 @@ def _report(result: dict) -> str:
 
 
 def main() -> None:
-    import os
-
-    from psycopg.rows import dict_row
-
-    from .db import _connect
-    from .deck import FLATS, _flat
-
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--people", type=int, default=200)
     parser.add_argument("--cards", type=int, default=CARDS)

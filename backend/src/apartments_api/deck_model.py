@@ -274,7 +274,7 @@ def fit(start: Gaussian, x: np.ndarray, y: np.ndarray, w: np.ndarray, steps: int
     theta = start.mean.copy()
     value = _log_posterior(start, precision0, x, y, w, theta)
     for _ in range(steps):
-        p = _sigmoid(x @ theta)
+        p = sigmoid(x @ theta)
         gradient = x.T @ (w * (y - p)) - precision0 @ (theta - start.mean)
         hessian = x.T @ (x * (w * p * (1 - p))[:, None]) + precision0
         step = np.linalg.solve(hessian, gradient)
@@ -290,13 +290,14 @@ def fit(start: Gaussian, x: np.ndarray, y: np.ndarray, w: np.ndarray, steps: int
         theta, value = candidate, new
         if np.max(np.abs(size * step)) < 1e-8:
             break
-    p = _sigmoid(x @ theta)
+    p = sigmoid(x @ theta)
     hessian = x.T @ (x * (w * p * (1 - p))[:, None]) + precision0
     cov = np.linalg.inv(hessian)
     return Gaussian(theta, (cov + cov.T) / 2)
 
 
-def _sigmoid(z: np.ndarray) -> np.ndarray:
+def sigmoid(z: np.ndarray) -> np.ndarray:
+    """1 / (1 + e^-z), written so a large z does not overflow."""
     return np.exp(-np.logaddexp(0, -z))
 
 

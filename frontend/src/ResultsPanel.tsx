@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { FeatureName } from './api'
-import { featureLabel, formatCount, formatPrice } from './format'
+import { featureLabel, formatCount, formatPrice, openCondition } from './format'
 import { COLORS } from './mapStyle'
 import type { Filters, Shown, Sort } from './filters'
 import { NO_FILTERS } from './filters'
@@ -217,9 +217,7 @@ function Card({ listing, label }: { listing: Shown; label: (key: string) => stri
     listing.rooms != null && t.rooms(listing.rooms),
     listing.size_sqm != null && t.size(listing.size_sqm),
   ].filter(Boolean)
-  const open = (listing.unknown ?? []).map((condition) =>
-    condition.startsWith('feature:') ? label(condition.slice('feature:'.length)) : condition,
-  )
+  const open = (listing.unknown ?? []).map((condition) => openCondition(condition, label))
   return (
     <>
       <div className="card-photo">

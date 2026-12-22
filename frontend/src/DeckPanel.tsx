@@ -13,6 +13,8 @@ import {
   fetchShortlist,
   undoSwipe,
 } from './api'
+import { FIXTURES, POINTS, fixtureDeck, fixtureName } from './deckFixtures'
+import type { Fixture } from './deckFixtures'
 import type {
   DeckCard,
   DeckRequest,
@@ -28,7 +30,7 @@ import type {
 } from './api'
 import { NO_FILTERS } from './filters'
 import type { Filters } from './filters'
-import { featureLabel, formatCount, formatPrice, propertyTypeLabel } from './format'
+import { featureLabel, formatPrice, openCondition, propertyTypeLabel } from './format'
 import { COLORS } from './mapStyle'
 import { t } from './strings'
 import { PerRoomTag, RoomsField } from './RoomsField'
@@ -37,6 +39,7 @@ import { toSearchForm } from './useFilteredSearch'
 const PRICES = [2000, 2500, 3000, 3500, 4000, 5000]
 const WALKS = [10, 15, 20, 30]
 const FIRST_FEATURES = 8
+const FEATURES_IN_REASON = 3
 // Few at a time: the deck is asked again after every swipe, so each swipe counts at once
 const BATCH = 5
 const LEFT_REASONS: LeftReason[] = ['price', 'location', 'size', 'looks', 'other']
@@ -50,8 +53,29 @@ const BACK_SCALE = 0.94
 const BACK_DROP = 14
 // Out: fast at first, then easing off, so the card leaves at the speed it was thrown
 const FLING_EASE = 'cubic-bezier(0.2, 0.8, 0.3, 1)'
-// Back to the middle after a short drag: quick, with a slight overshoot (a drag is a push)
-const SNAP_EASE = 'cubic-bezier(0.3, 1.35, 0.5, 1)'
+// Back to the middle after a short drag: quick, settling without overshoot
+const SNAP_EASE = 'cubic-bezier(0.2, 0, 0, 1)'
+
+// Development only: a fixture in place of the real deck (?data=worst), which never sends a
+// swipe to the server
+const FIXTURE = import.meta.env.DEV ? fixtureName() : null
+const fixtureSwipes = new Map<number, number>()
+const deckApi = FIXTURE
+  ? {
+      fetchDeck: () => Promise.resolve(fixtureDeck(FIXTURE, new Set(fixtureSwipes.values()))),
+      fetchLastSwipe: () => Promise.resolve(null),
+      addSwipe: (swipe: Parameters<typeof addSwipe>[0]) => {
+        const id = fixtureSwipes.size + 1
+        fixtureSwipes.set(id, swipe.listing_id)
+        return Promise.resolve({ id })
+      },
+      undoSwipe: (id: number) => {
+        fixtureSwipes.delete(id)
+        return Promise.resolve({ ok: true })
+      },
+      editSwipe: () => Promise.resolve({ ok: true }),
+    }
+  : { fetchDeck, fetchLastSwipe, addSwipe, undoSwipe, editSwipe }
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
 const STORAGE_KEY = 'deck-preferences'
@@ -112,10 +136,13 @@ export default function DeckPanel({
   const [view, setView] = useState<View>(preferences ? 'deck' : 'setup')
   const [shortlistCount, setShortlistCount] = useState<number | null>(null)
 
-  const points = useMemo(
-    () => new Map(listings.features.map((feature) => [feature.properties.id, feature.properties])),
-    [listings],
-  )
+  const points = useMemo(() => {
+    const map = new Map(
+      listings.features.map((feature) => [feature.properties.id, feature.properties]),
+    )
+    if (FIXTURE) for (const point of POINTS) map.set(point.id, point)
+    return map
+  }, [listings])
   const label = (key: string) => {
     const feature = featureNames.find((f) => f.key === key)
     return feature ? featureLabel(feature) : key
@@ -183,7 +210,33 @@ export default function DeckPanel({
         <Learned preferences={preferences} label={label} onChange={keep} />
       )}
       {view === 'shortlist' && <Shortlist onSelect={onSelect} onCount={setShortlistCount} />}
+      {import.meta.env.DEV && <DataSwitch />}
     </div>
+  )
+}
+
+/** Development only: which data the deck shows. Each choice reloads with ?data=… */
+function DataSwitch() {
+  const options: [Fixture | null, string][] = [
+    [null, 'Demo data'],
+    ...FIXTURES.map((f): [Fixture, string] => [
+      f,
+      f === 'worst' ? 'Worst case' : f[0].toUpperCase() + f.slice(1),
+    ]),
+  ]
+  return (
+    <nav className="dev-data-switch" aria-label="Development data">
+      {options.map(([name, text]) => {
+        const url = new URL(window.location.href)
+        if (name) url.searchParams.set('data', name)
+        else url.searchParams.delete('data')
+        return (
+          <a key={text} href={url.toString()} aria-current={FIXTURE === name ? 'true' : undefined}>
+            {text}
+          </a>
+        )
+      })}
+    </nav>
   )
 }
 
@@ -347,6 +400,10 @@ function Cards({
   const [learnedFrom, setLearnedFrom] = useState(0)
   // The left swipe just made, to ask why (optional)
   const [askWhy, setAskWhy] = useState<number | null>(null)
+  // What a screen reader is told after each swipe or undo, naming the flat; the region is
+  // always on the page, so every change is read
+  const [announcement, setAnnouncement] = useState('')
+  const whyRef = useRef<HTMLDivElement>(null)
   const busy = useRef(false)
   // Swiped in this session: a fresh deck that was asked for before a swipe was saved may
   // still hold it
@@ -354,7 +411,8 @@ function Cards({
 
   // The latest swipe from before this page was opened can still be undone
   useEffect(() => {
-    fetchLastSwipe()
+    deckApi
+      .fetchLastSwipe()
       .then((last) => {
         if (!last) return
         const card: DeckCard = {
@@ -378,7 +436,8 @@ function Cards({
 
   /** A fresh deck after a swipe, keeping the card on screen where it is. */
   function refresh() {
-    fetchDeck(request)
+    deckApi
+      .fetchDeck(request)
       .then((deck) => {
         setLearnedFrom(deck.learned_from)
         setCards((list) => {
@@ -403,7 +462,8 @@ function Cards({
   useEffect(() => {
     if (load.status === 'ready' && !needMore) return
     let current = true
-    fetchDeck(request)
+    deckApi
+      .fetchDeck(request)
       .then((deck) => {
         if (!current) return
         setCards(deck.cards.filter((c) => !swipedHere.current.has(c.id)))
@@ -435,19 +495,23 @@ function Cards({
     const pool = load.pool
     setCards(cards.slice(1))
     setLoad({ status: 'ready', pool: pool - 1 })
-    addSwipe({
-      listing_id: card.id,
-      decision,
-      policy,
-      score: card.score,
-      deck_rank: card.rank,
-      pool_size: pool,
-      propensity: card.propensity,
-      near_miss: card.near_miss,
-      preferences: request,
-    })
+    deckApi
+      .addSwipe({
+        listing_id: card.id,
+        decision,
+        policy,
+        score: card.score,
+        deck_rank: card.rank,
+        pool_size: pool,
+        propensity: card.propensity,
+        near_miss: card.near_miss,
+        preferences: request,
+      })
       .then(({ id }) => {
         setDone((list) => [...list, { swipeId: id, card, right: decision === 'right' }])
+        setAnnouncement(
+          (decision === 'right' ? t.deck.announceKept : t.deck.announceSkipped)(describe(card.id)),
+        )
         if (decision === 'right') onShortlist(1)
         else setAskWhy(id)
         refresh()
@@ -466,14 +530,17 @@ function Cards({
 
   function undo() {
     const last = done.at(-1)
-    if (!last || busy.current || load.status !== 'ready') return
+    // Not while a card is flying off: its swipe is recorded when it lands
+    if (!last || busy.current || flying.current || load.status !== 'ready') return
     busy.current = true
     setError(null)
     setAskWhy(null)
-    undoSwipe(last.swipeId)
+    deckApi
+      .undoSwipe(last.swipeId)
       .then(() => {
         swipedHere.current.delete(last.card.id)
         entering.current = last.right ? 'right' : 'left'
+        setAnnouncement(t.deck.announceUndone(describe(last.card.id)))
         setDone((list) => list.slice(0, -1))
         setCards((list) => [last.card, ...list])
         setLoad((state) => (state.status === 'ready' ? { ...state, pool: state.pool + 1 } : state))
@@ -487,10 +554,30 @@ function Cards({
 
   function giveReason(swipeId: number, reason: LeftReason) {
     setAskWhy(null)
-    editSwipe(swipeId, { reason })
+    deckApi
+      .editSwipe(swipeId, { reason })
       .then(refresh)
       .catch(() => setError(t.deck.saveFailed))
   }
+
+  /** A flat in a few words for an announcement: its rent and area. */
+  function describe(id: number): string {
+    const p = points.get(id)
+    if (!p) return ''
+    return [p.price != null ? formatPrice(p.price) : null, p.neighborhood]
+      .filter(Boolean)
+      .join(', ')
+  }
+
+  // The chips asking why appear under the card; on a short screen they may be out of view
+  useEffect(() => {
+    if (askWhy !== null) {
+      whyRef.current?.scrollIntoView({
+        block: 'nearest',
+        behavior: reducedMotion() ? 'auto' : 'smooth',
+      })
+    }
+  }, [askWhy])
 
   // The keys, while this tab is showing and no field has the focus
   const keys = useRef({ decide, undo, flyOut })
@@ -500,8 +587,8 @@ function Cards({
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement
       if (target.closest('input, textarea, select') || event.defaultPrevented) return
-      if (event.key === 'ArrowRight') keys.current.flyOut('right')
-      else if (event.key === 'ArrowLeft') keys.current.flyOut('left')
+      if (event.key === 'ArrowRight') keys.current.flyOut('right', 0, true)
+      else if (event.key === 'ArrowLeft') keys.current.flyOut('left', 0, true)
       else if (event.key === 'Backspace') keys.current.undo()
       else return
       event.preventDefault()
@@ -516,7 +603,12 @@ function Cards({
   const backRef = useRef<HTMLDivElement>(null)
   const keepRef = useRef<HTMLSpanElement>(null)
   const skipRef = useRef<HTMLSpanElement>(null)
-  const gesture = useRef<{ x0: number; dx: number; moves: { x: number; t: number }[] } | null>(null)
+  const gesture = useRef<{
+    pointer: number
+    x0: number
+    dx: number
+    moves: { x: number; t: number }[]
+  } | null>(null)
   // A card on its way out: nothing else may start until it has gone
   const flying = useRef(false)
   // Where the next top card comes from: from behind, or back from a side after an undo
@@ -539,11 +631,12 @@ function Cards({
     }
   }
 
-  /** Send the top card off to one side, then record the swipe. */
-  function flyOut(direction: 'right' | 'left', speed = 0) {
+  /** Send the top card off to one side, then record the swipe. A key press swaps it at once. */
+  function flyOut(direction: 'right' | 'left', speed = 0, instant = false) {
     if (!card || flying.current || busy.current || load.status !== 'ready') return
     const el = cardRef.current
-    if (!el || reducedMotion()) {
+    if (!el || instant || reducedMotion()) {
+      if (instant) entering.current = null
       keys.current.decide(direction)
       return
     }
@@ -551,7 +644,7 @@ function Cards({
     const from = gesture.current?.dx ?? 0
     const to = (direction === 'right' ? 1 : -1) * (el.offsetWidth * 1.3 + 80)
     // As fast as it was thrown, and never slower than a brisk exit
-    const duration = Math.min(380, Math.max(200, Math.abs(to - from) / Math.max(speed, 1.6)))
+    const duration = Math.min(300, Math.max(200, Math.abs(to - from) / Math.max(speed, 1.6)))
     paint(to, `transform ${duration}ms ${FLING_EASE}, opacity ${duration}ms ease-out`)
     window.setTimeout(() => {
       flying.current = false
@@ -571,16 +664,18 @@ function Cards({
       from === 'back'
         ? `translateY(${BACK_DROP}px) scale(${BACK_SCALE})`
         : `translate3d(${(from === 'right' ? 1 : -1) * (el.offsetWidth + 80)}px, 0, 0) rotate(${from === 'right' ? 12 : -12}deg)`
+    // Reading the width makes the browser apply the start pose before the transition begins
     void el.offsetWidth
-    // Brought back by a tap, not thrown: no overshoot
-    el.style.transition = `transform ${from === 'back' ? 220 : 340}ms ${FLING_EASE}`
+    el.style.transition = `transform ${from === 'back' ? 220 : 280}ms ${FLING_EASE}`
     el.style.transform = ''
   }, [card?.id])
 
   function onPointerDown(event: ReactPointerEvent<HTMLDivElement>) {
-    if ((event.target as HTMLElement).closest('button') || flying.current) return
+    // A second finger while one is already dragging is ignored, or the card would jump to it
+    if ((event.target as HTMLElement).closest('button') || flying.current || gesture.current) return
     event.currentTarget.setPointerCapture(event.pointerId)
     gesture.current = {
+      pointer: event.pointerId,
       x0: event.clientX,
       dx: 0,
       moves: [{ x: event.clientX, t: event.timeStamp }],
@@ -590,7 +685,7 @@ function Cards({
   }
   function onPointerMove(event: ReactPointerEvent<HTMLDivElement>) {
     const g = gesture.current
-    if (!g) return
+    if (!g || event.pointerId !== g.pointer) return
     g.dx = event.clientX - g.x0
     g.moves.push({ x: event.clientX, t: event.timeStamp })
     // The speed at release is over the last tenth of a second
@@ -599,7 +694,7 @@ function Cards({
   }
   function onPointerUp(event: ReactPointerEvent<HTMLDivElement>) {
     const g = gesture.current
-    if (!g) return
+    if (!g || event.pointerId !== g.pointer) return
     event.currentTarget.classList.remove('deck-card-dragging')
     const first = g.moves[0]
     const last = g.moves.at(-1)!
@@ -611,14 +706,19 @@ function Cards({
     if (Math.abs(g.dx) >= SWIPE_DISTANCE || flick) {
       flyOut(g.dx > 0 ? 'right' : 'left', Math.abs(velocity))
     } else {
-      paint(0, `transform 420ms ${SNAP_EASE}, opacity 200ms ease-out`)
+      settle()
     }
     gesture.current = null
   }
   function onPointerCancel(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.pointerId !== gesture.current?.pointer) return
     event.currentTarget.classList.remove('deck-card-dragging')
     gesture.current = null
-    paint(0, `transform 300ms ${FLING_EASE}, opacity 200ms ease-out`)
+    settle()
+  }
+  /** Back to the middle after a drag that was not a swipe. */
+  function settle() {
+    paint(0, reducedMotion() ? 'none' : `transform 300ms ${SNAP_EASE}, opacity 200ms ease-out`)
   }
 
   if (load.status === 'failed') {
@@ -689,6 +789,9 @@ function Cards({
   if (!card || !point) {
     return (
       <>
+        <p className="visually-hidden" role="status">
+          {announcement}
+        </p>
         <div className="deck-stage deck-stage-empty">
           <svg viewBox="0 0 32 32" aria-hidden="true">
             <path d="M6 15 16 7l10 8v11H6z" />
@@ -702,9 +805,7 @@ function Cards({
 
   const next = cards[1]
   const nextPoint = next ? points.get(next.id) : undefined
-  const open = card.unknown.map((condition) =>
-    condition.startsWith('feature:') ? label(condition.slice('feature:'.length)) : condition,
-  )
+  const open = card.unknown.map((condition) => openCondition(condition, label))
   const facts = [
     point.rooms != null && t.rooms(point.rooms),
     point.size_sqm != null && t.size(point.size_sqm),
@@ -713,9 +814,12 @@ function Cards({
 
   return (
     <>
+      <p className="visually-hidden" role="status">
+        {announcement}
+      </p>
       <div className="results-bar deck-status">
-        <span>{t.deck.left(formatCount(load.pool))}</span>
-        {learnedFrom > 0 && <span>{t.deck.learnedFrom(formatCount(learnedFrom))}</span>}
+        <span>{t.deck.left(load.pool)}</span>
+        {learnedFrom > 0 && <span>{t.deck.learnedFrom(learnedFrom)}</span>}
       </div>
       <div className="deck-stage">
         {nextPoint && (
@@ -787,23 +891,23 @@ function Cards({
           </div>
         </div>
       </div>
-      {controls}
-      {done.length > 0 && (
-        <div className="deck-undo-bar" role="status">
-          <span>{done.at(-1)!.right ? t.deck.kept : t.deck.skipped}</span>
-          <button onClick={undo}>
-            <span aria-hidden="true">↶</span> {t.deck.undo}
-          </button>
-        </div>
-      )}
       {askWhy !== null && (
-        <div className="deck-why" role="group" aria-label={t.deck.whyNot}>
+        <div className="deck-why" role="group" aria-label={t.deck.whyNot} ref={whyRef}>
           <span>{t.deck.whyNot}</span>
           {LEFT_REASONS.map((reason) => (
             <button key={reason} className="chip" onClick={() => giveReason(askWhy, reason)}>
               {t.deck.leftReasons[reason]}
             </button>
           ))}
+        </div>
+      )}
+      {controls}
+      {done.length > 0 && (
+        <div className="deck-undo-bar">
+          <span>{done.at(-1)!.right ? t.deck.kept : t.deck.skipped}</span>
+          <button onClick={undo}>
+            <span aria-hidden="true">↶</span> {t.deck.undo}
+          </button>
         </div>
       )}
       {error && (
@@ -830,10 +934,16 @@ function reasonText(
       return t.deck.reasons.size(point.size_sqm ?? 0)
     case 'deal':
       return t.deck.reasons.deal
-    case 'features':
-      return t.deck.reasons.features(reason.features.map(label).join(', '))
+    case 'features': {
+      // A few by name, so the chip stays one line; the details list them all
+      const names = reason.features.slice(0, FEATURES_IN_REASON).map(label)
+      const more = reason.features.length - names.length
+      return t.deck.reasons.features(
+        names.join(', ') + (more > 0 ? ` ${t.deck.reasons.more(more)}` : ''),
+      )
+    }
     case 'area':
-      return t.deck.reasons.area(reason.area ?? '')
+      return t.deck.reasons.area
   }
 }
 

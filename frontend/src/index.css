@@ -9,6 +9,11 @@
   --accent-soft: #e4f1ef;
   --warn-ink: #7a4a00;
   --warn-surface: #fff4dc;
+  /* The swipe deck: keep, pass and the lighter end of the keep button */
+  --keep: #3ee09a;
+  --pass: #ff6b6b;
+  --pass-ink: #e0475b;
+  --accent-bright: #19a39b;
   --shadow: 0 6px 24px rgba(18, 48, 46, 0.16);
   --shadow-soft: 0 2px 10px rgba(18, 48, 46, 0.1);
   --radius: 14px;
@@ -34,6 +39,40 @@ body,
 #root {
   height: 100%;
   margin: 0;
+}
+
+/* On a phone: the page is an app with its own scrolling panels, not a document, so pulling
+   down never reloads it and a tap never flashes grey (each control draws its own press) */
+html,
+body {
+  overscroll-behavior: none;
+}
+
+html {
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Taps answer at once (no wait for a double tap), and holding a button never selects its
+   label */
+button,
+a,
+[role='button'] {
+  touch-action: manipulation;
+}
+
+button {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* iOS zooms the page into a field whose text is under 16px, and does not zoom back */
+@media (pointer: coarse) {
+  input,
+  textarea,
+  select {
+    font-size: 16px;
+  }
 }
 
 .app {
@@ -1056,7 +1095,15 @@ body,
   cursor: pointer;
   transition:
     background 0.15s ease,
-    border-color 0.15s ease;
+    border-color 0.15s ease,
+    transform 0.15s ease-out;
+}
+
+/* The chips' press, now that the browser's tap flash is gone */
+@media (prefers-reduced-motion: no-preference) {
+  .chip:not(:disabled):active {
+    transform: scale(0.96);
+  }
 }
 
 @media (hover: hover) {
@@ -1428,7 +1475,7 @@ body,
   padding: 3px 10px;
   border-radius: 999px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .deck-card {
@@ -1436,7 +1483,8 @@ body,
   inset: 0;
   display: flex;
   flex-direction: column;
-  justify-content: flex-end;
+  justify-content: space-between;
+  border: 1px solid transparent;
   border-radius: 20px;
   background: linear-gradient(160deg, #2b8f88, var(--ink));
   box-shadow:
@@ -1448,10 +1496,13 @@ body,
   touch-action: pan-y;
   user-select: none;
   -webkit-user-select: none;
-  will-change: transform;
 }
 
 .deck-card-top {
+  /* In the flow, so a card with much to say grows (and the deck scrolls) rather than
+     cutting its text off; never shorter than the stage */
+  position: relative;
+  min-height: 100%;
   z-index: 1;
   cursor: grab;
   /* Tilts around a point below the card, so it swings like a held card */
@@ -1535,7 +1586,7 @@ body,
 .deck-area {
   margin-top: 2px;
   font-size: 16px;
-  font-weight: 600;
+  font-weight: 700;
   opacity: 0.95;
 }
 
@@ -1567,7 +1618,8 @@ body,
   width: 40px;
   height: 40px;
   padding: 0;
-  border: 0;
+  /* Invisible, but drawn in high-contrast mode, which removes shadows */
+  border: 1px solid transparent;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.18);
   color: #ffffff;
@@ -1585,8 +1637,9 @@ body,
 }
 
 .deck-tags {
-  position: absolute;
-  inset: 14px 14px auto;
+  /* Above the words, never over them */
+  position: relative;
+  margin: 14px 14px 0;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
@@ -1617,7 +1670,7 @@ body,
   border: 4px solid currentColor;
   border-radius: 10px;
   font-size: 30px;
-  font-weight: 900;
+  font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
   opacity: 0;
@@ -1626,13 +1679,13 @@ body,
 
 .deck-stamp-keep {
   left: 22px;
-  color: #3ee09a;
+  color: var(--keep);
   transform: rotate(-14deg);
 }
 
 .deck-stamp-skip {
   right: 22px;
-  color: #ff6b6b;
+  color: var(--pass);
   transform: rotate(14deg);
 }
 
@@ -1678,6 +1731,8 @@ body,
 
 .deck-status {
   font-size: 13px;
+  /* The counts change on every swipe: digits of one width keep the words from jittering */
+  font-variant-numeric: tabular-nums;
 }
 
 /* On a phone the sheet is short: a shorter card keeps the buttons in view */
@@ -1719,7 +1774,7 @@ body,
   padding: 2px 9px;
   border-radius: 999px;
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .deck-near-miss {
@@ -1787,14 +1842,14 @@ body,
   width: 64px;
   height: 64px;
   padding: 0;
-  border: 0;
+  /* Invisible, but drawn in high-contrast mode, which removes shadows */
+  border: 1px solid transparent;
   border-radius: 50%;
   background: var(--surface);
   box-shadow:
     0 1px 2px rgba(18, 48, 46, 0.14),
     0 6px 18px rgba(18, 48, 46, 0.16);
   cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
 }
 
 .deck-round svg {
@@ -1807,12 +1862,12 @@ body,
 }
 
 .deck-no {
-  color: #e0475b;
+  color: var(--pass-ink);
 }
 
 .deck-yes {
   color: #ffffff;
-  background: linear-gradient(145deg, #19a39b, var(--accent));
+  background: linear-gradient(145deg, var(--accent-bright), var(--accent));
 }
 
 .deck-yes svg {
@@ -1823,7 +1878,7 @@ body,
 .deck-round.deck-undo {
   width: 46px;
   height: 46px;
-  color: #c98a00;
+  color: var(--warn-ink);
 }
 
 .deck-round.deck-undo svg {
@@ -1849,33 +1904,27 @@ body,
   }
 
   .deck-round:not(:disabled):active {
-    transform: scale(0.9);
+    transform: scale(0.96);
   }
 
-  /* After each swipe: the bars arrive instead of popping in */
+  /* After a swipe: the bars fade in instead of popping in */
   .deck-undo-bar,
   .deck-why {
-    animation: deck-rise 220ms cubic-bezier(0.2, 0.8, 0.3, 1);
+    animation: deck-rise 150ms cubic-bezier(0.2, 0.8, 0.3, 1);
   }
 }
 
 @media (hover: hover) and (pointer: fine) {
   .deck-round:not(:disabled):hover {
-    transform: scale(1.07);
     box-shadow:
       0 1px 2px rgba(18, 48, 46, 0.14),
       0 10px 24px rgba(18, 48, 46, 0.22);
-  }
-
-  .deck-round:not(:disabled):hover:active {
-    transform: scale(0.92);
   }
 }
 
 @keyframes deck-rise {
   from {
     opacity: 0;
-    transform: translateY(8px);
   }
 }
 
@@ -2067,4 +2116,34 @@ body,
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 4px;
+}
+
+/* Development only: the switch between demo data and the hard fixtures */
+/* In the flow at the end of the panel, so it never covers a control */
+.dev-data-switch {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: fit-content;
+  margin: 12px auto 0;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: #e5e5e5;
+  font:
+    12px system-ui,
+    sans-serif;
+  direction: ltr;
+}
+
+.dev-data-switch a {
+  padding: 4px 12px;
+  border-radius: 999px;
+  color: #333333;
+  text-decoration: none;
+}
+
+.dev-data-switch a[aria-current] {
+  background: #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.15);
 }
