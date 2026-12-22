@@ -667,6 +667,11 @@ def undo_swipe(conn: psycopg.Connection, swipe_id: int) -> bool:
     return conn.execute("DELETE FROM swipes WHERE id = %s", (swipe_id,)).rowcount == 1
 
 
+def forget_swipes(conn: psycopg.Connection) -> int:
+    """Start over: forget every swipe, and with them the shortlist and what was learned."""
+    return conn.execute("DELETE FROM swipes").rowcount
+
+
 def edit_swipe(conn: psycopg.Connection, swipe_id: int, edit: SwipeEdit) -> bool:
     """Change the fields given. A flat moved to the right loses its left reason."""
     changes = edit.model_dump(exclude_unset=True)

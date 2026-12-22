@@ -38,6 +38,7 @@ from apartments_api.deck import (
     SwipeIn,
     build_deck,
     edit_swipe,
+    forget_swipes,
     last_swipe,
     learned,
     record_swipe,
@@ -317,6 +318,12 @@ def change_swipe(
 def get_last_swipe(conn: psycopg.Connection = Depends(get_conn)) -> LastSwipe | None:
     """The latest swipe, so it can still be undone after the page is reloaded."""
     return last_swipe(conn)
+
+
+@app.delete("/api/swipes")
+def delete_all_swipes(conn: psycopg.Connection = Depends(get_log_conn)) -> dict[str, int]:
+    """Start the deck over from nothing. Says how many swipes were forgotten."""
+    return {"deleted": forget_swipes(conn)}
 
 
 @app.delete("/api/swipes/{swipe_id}")

@@ -261,3 +261,12 @@ def test_a_taste_said_to_be_wrong_stays_where_the_form_put_it(fresh, client):
 def test_an_unknown_column_cannot_be_ignored(client):
     response = client.post("/api/deck/learned", json={"ignore": ["balcony"]})
     assert response.status_code == 422
+
+
+def test_starting_over_forgets_every_swipe(fresh, client):
+    a, b = add_listing(fresh), add_listing(fresh)
+    swipe(client, a, "right")
+    swipe(client, b, "left")
+    assert client.delete("/api/swipes").json() == {"deleted": 2}
+    assert client.get("/api/swipes/last").json() is None
+    assert client.get("/api/shortlist").json() == []

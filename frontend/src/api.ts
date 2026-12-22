@@ -370,6 +370,9 @@ export const addSwipe = (swipe: {
   preferences: DeckRequest
 }) => sendJson<{ id: number }>('/api/swipes', 'POST', swipe)
 
+/** Forget every swipe: the deck, the shortlist and the learning start from nothing. */
+export const forgetSwipes = () => sendJson<{ deleted: number }>('/api/swipes', 'DELETE')
+
 export const undoSwipe = (id: number) => sendJson<{ ok: boolean }>(`/api/swipes/${id}`, 'DELETE')
 
 export const editSwipe = (

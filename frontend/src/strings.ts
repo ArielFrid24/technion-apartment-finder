@@ -242,6 +242,10 @@ const en = {
     left: (n: number) => (n === 1 ? 'One flat to go' : `${n.toLocaleString('en-GB')} flats to go`),
     shortlist: (n: number) => `Shortlist (${n})`,
     backToDeck: 'Back to the cards',
+    reset: 'Start over',
+    resetConfirm:
+      'Start over from nothing? This forgets your preferences, every swipe, the shortlist with its notes and everything learnt from your swipes. It cannot be undone.',
+    resetFailed: 'Could not start over. Check that the site is running and try again.',
     no: 'Skip',
     yes: 'Keep it',
     undo: 'Undo',
@@ -531,6 +535,10 @@ const he: typeof en = {
     left: (n) => (n === 1 ? 'עוד דירה אחת' : `עוד ${n.toLocaleString('he-IL')} דירות`),
     shortlist: (n) => `שמורות (${n})`,
     backToDeck: 'חזרה לכרטיסים',
+    reset: 'להתחיל מחדש',
+    resetConfirm:
+      'להתחיל מחדש מאפס? זה ימחק את ההעדפות, כל ההחלקות, הרשימה השמורה עם ההערות וכל מה שנלמד מההחלקות. אי אפשר לבטל את זה.',
+    resetFailed: 'לא הצלחנו להתחיל מחדש. כדאי לבדוק שהאתר פועל ולנסות שוב.',
     no: 'לדלג',
     yes: 'לשמור',
     undo: 'ביטול',

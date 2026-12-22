@@ -11,6 +11,7 @@ import {
   fetchLastSwipe,
   fetchLearned,
   fetchShortlist,
+  forgetSwipes,
   undoSwipe,
 } from './api'
 import { FIXTURES, POINTS, fixtureDeck, fixtureName } from './deckFixtures'
@@ -159,6 +160,21 @@ export default function DeckPanel({
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next))
   }
 
+  /** Back to a first visit: no saved preferences and no swipes. */
+  async function reset() {
+    if (!window.confirm(t.deck.resetConfirm)) return
+    try {
+      await forgetSwipes()
+    } catch {
+      window.alert(t.deck.resetFailed)
+      return
+    }
+    window.localStorage.removeItem(STORAGE_KEY)
+    setPreferences(null)
+    setShortlistCount(0)
+    setView('setup')
+  }
+
   function save(next: Preferences) {
     // The setup form knows nothing of corrections: they carry over
     keep({ ...next, ignore: preferences?.ignore ?? [] })
@@ -189,9 +205,21 @@ export default function DeckPanel({
             {t.deck.shortlist(shortlistCount ?? 0)}
           </button>
         )}
+        {(preferences || (shortlistCount ?? 0) > 0) && (
+          <button className="chip deck-reset" onClick={reset}>
+            {t.deck.reset}
+          </button>
+        )}
       </div>
       {view === 'setup' && (
-        <Setup initial={preferences} featureNames={featureNames} label={label} onStart={save} />
+        <Setup
+          // After a start over the form empties too
+          key={preferences ? 'saved' : 'new'}
+          initial={preferences}
+          featureNames={featureNames}
+          label={label}
+          onStart={save}
+        />
       )}
       {view === 'deck' && preferences && (
         <Cards
