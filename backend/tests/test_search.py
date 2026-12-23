@@ -341,3 +341,16 @@ def test_a_hidden_area_is_left_out_but_its_flats_still_open(conn):
     far = add_listing(conn, neighborhood="רחוק")
     assert statuses(search(conn)) == {near: "match"}
     assert listing_detail(conn, far) is not None
+
+
+def test_a_flat_naming_no_area_takes_the_area_of_the_nearest_that_does(conn):
+    conn.execute(
+        "INSERT INTO hidden_areas (city, neighborhood, reason) VALUES (%s, 'רחוק', 'test')",
+        (CITY,),
+    )
+    add_listing(conn, neighborhood="רחוק", lon=34.70, lat=32.70)
+    add_listing(conn, neighborhood="קרוב", lon=34.90, lat=32.90)
+    beside_far = add_listing(conn, lon=34.701, lat=32.701)
+    beside_near = add_listing(conn, lon=34.899, lat=32.899)
+    shown = statuses(search(conn))
+    assert beside_near in shown and beside_far not in shown
