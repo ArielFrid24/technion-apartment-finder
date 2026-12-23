@@ -1504,6 +1504,52 @@ button {
   font-weight: 700;
 }
 
+.deck-wants {
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.deck-places-want {
+  margin-top: 10px;
+}
+
+.deck-place-field {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.deck-place-field input {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--control-border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  /* 16px, or a phone zooms the page into the field */
+  font-size: 16px;
+}
+
+.deck-places {
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.deck-place-more {
+  border-color: var(--accent);
+}
+
+.deck-place-less {
+  border-style: dashed;
+}
+
+.deck-place-never {
+  border-color: transparent;
+  background: var(--roo-wash);
+  color: var(--roo-deep);
+}
+
 .deck-start {
   width: 100%;
   margin-top: 18px;

@@ -109,3 +109,19 @@ def test_the_fit_finds_the_peak_when_the_shown_flats_are_alike():
     assert np.abs(belief.mean).max() < 6
     # The swipes taught it something: it is surer of each feature than the prior was
     assert (np.diag(belief.cov)[5:] < 0.5).all()
+
+
+def test_a_place_the_person_names_gets_its_own_starting_weight():
+    flats = [flat(i) for i in range(40)] + [
+        model.Flat(99, 3000.0, 15.0, 60.0, 0.0, frozenset(), "Small", "apartment", 5, "City/Main")
+    ]
+    s = model.Space.from_flats(flats, VOCABULARY, ["area:Small", "street:City/Main"])
+    # Each has a single flat, far under the usual 15, yet both are columns
+    assert "area:Small" in s.columns and "street:City/Main" in s.columns
+    belief = model.prior(
+        s, {}, [], places={"area:Small": -model.PLACE_STRENGTH, "street:City/Main": 1.5}
+    )
+    weights = dict(zip(s.columns, belief.mean, strict=True))
+    assert weights["area:Small"] == -model.PLACE_STRENGTH and weights["street:City/Main"] == 1.5
+    row = s.design([flats[-1]])[0]
+    assert row[s.index["street:City/Main"]] == 1.0 and row[s.index["area:Small"]] == 1.0

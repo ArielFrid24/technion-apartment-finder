@@ -301,6 +301,26 @@ export interface DeckRequest {
   count?: number
   /** Learnt tastes the person said are wrong, by column: they stay where the form put them */
   ignore?: string[]
+  /** Areas and streets to see more of, less of or never, in the deck only */
+  places?: PlacePreference[]
+}
+
+export type PlaceWant = 'more' | 'less' | 'never'
+
+export interface PlacePreference {
+  kind: 'area' | 'street'
+  name: string
+  /** Needed for a street: some street names are in more than one city */
+  city?: string | null
+  want: PlaceWant
+}
+
+/** An area or a street with active flats, for the deck's form to offer. */
+export interface AreaOrStreet {
+  kind: 'area' | 'street'
+  name: string
+  city: string
+  flats: number
 }
 
 /** One thing the swipes say about the person's taste that the form did not. */
@@ -399,6 +419,9 @@ export interface LastSwipe {
 }
 
 export const fetchLastSwipe = () => getJson<LastSwipe | null>('/api/swipes/last')
+
+export const fetchPlaces = (signal?: AbortSignal) =>
+  getJson<AreaOrStreet[]>('/api/deck/places', signal)
 
 export const fetchShortlist = (signal?: AbortSignal) =>
   getJson<ShortlistItem[]>('/api/shortlist', signal)

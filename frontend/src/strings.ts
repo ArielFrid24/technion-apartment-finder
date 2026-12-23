@@ -228,6 +228,19 @@ const en = {
       'Must-haves leave flats out. Priorities only change the order: the best match comes first, and you swipe right to keep it or left to skip it.',
     mustTitle: 'Must-haves',
     niceTitle: 'Nice to have',
+    placesTitle: 'Areas and streets',
+    placesHelp:
+      'More or less tilts the cards towards a place or away from it; never leaves it out of your deck. The map stays as it is.',
+    placeWant: 'Add as',
+    wants: { more: 'More', less: 'Less', never: 'Never' },
+    placeInput: 'Area or street',
+    placePlaceholder: 'Start typing a name',
+    placeName: (kind: 'area' | 'street', name: string, city: string | null): string =>
+      kind === 'area' ? name : `${name}, ${city}`,
+    placeKind: (kind: 'area' | 'street', flats: number): string =>
+      `${kind === 'area' ? 'Area' : 'Street'} · ${flats === 1 ? '1 flat' : `${flats} flats`}`,
+    placeRemove: (label: string): string => `${label}, remove`,
+    placesFailed: 'Unable to load the areas and streets. Reload the page to try again.',
     prioritiesTitle: 'How much does each matter?',
     aspects: {
       price: 'A lower rent',
@@ -535,6 +548,18 @@ const he: typeof en = {
       'תנאי חובה מוציאים דירות. סדרי העדיפויות רק משנים את הסדר: ההתאמה הטובה ביותר מוצגת ראשונה, ימינה כדי לשמור ושמאלה כדי לדלג.',
     mustTitle: 'תנאי חובה',
     niceTitle: 'נחמד שיהיה',
+    placesTitle: 'אזורים ורחובות',
+    placesHelp:
+      '"יותר" ו"פחות" מטים את הכרטיסים לטובת מקום או נגדו, ו"אף פעם" מוציא אותו מהחפיסה שלך. המפה נשארת כמו שהיא.',
+    placeWant: 'להוסיף בתור',
+    wants: { more: 'יותר', less: 'פחות', never: 'אף פעם' },
+    placeInput: 'אזור או רחוב',
+    placePlaceholder: 'מתחילים להקליד שם',
+    placeName: (kind, name, city) => (kind === 'area' ? name : `${name}, ${city}`),
+    placeKind: (kind, flats) =>
+      `${kind === 'area' ? 'שכונה' : 'רחוב'} · ${flats === 1 ? 'דירה אחת' : `${flats} דירות`}`,
+    placeRemove: (label) => `${label}, להסיר`,
+    placesFailed: 'לא הצלחנו לטעון את האזורים והרחובות. כדאי לטעון את הדף מחדש.',
     prioritiesTitle: 'כמה כל דבר חשוב?',
     aspects: {
       price: 'שכר דירה נמוך',

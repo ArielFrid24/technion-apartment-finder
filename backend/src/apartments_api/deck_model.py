@@ -52,6 +52,9 @@ PHOTOS_VARIANCE = 0.5
 # An area or a property type gets its own weight once this many active flats have it
 MIN_GROUP = 15
 REASON_WEIGHT = 0.5
+# An area or a street the person asked to see more (or less) of starts at this much, about a
+# nice-to-have at the top priority; the swipes can still move it
+PLACE_STRENGTH = 1.5
 
 
 def percentile(values: Sequence[float | None], reference: Sequence[float], higher_is_better: bool):
@@ -86,6 +89,8 @@ class Flat:
     area: str | None
     property_type: str | None
     photos: int
+    # "city/street" as the ad states it, or None
+    street: str | None = None
 
 
 @dataclass(frozen=True)
@@ -96,8 +101,13 @@ class Space:
     reference: dict[str, list[float]]
 
     @classmethod
-    def from_flats(cls, active: Iterable[Flat], vocabulary: Iterable[str]) -> "Space":
+    def from_flats(
+        cls, active: Iterable[Flat], vocabulary: Iterable[str], named: Iterable[str] = ()
+    ) -> "Space":
+        """named: area: and street: columns the person set, which get a weight however few
+        flats they have."""
         active = list(active)
+        named = set(named)
         areas = Counter(f.area for f in active if f.area)
         types = Counter(f.property_type for f in active if f.property_type)
         usual_type = types.most_common(1)[0][0] if types else None
@@ -106,7 +116,12 @@ class Space:
             *(f"aspect:{a}" for a in ASPECTS),
             "photos",
             *(f"feature:{k}" for k in sorted(vocabulary)),
-            *(f"area:{a}" for a, n in sorted(areas.items()) if n >= MIN_GROUP),
+            *(
+                f"area:{a}"
+                for a, n in sorted(areas.items())
+                if n >= MIN_GROUP or f"area:{a}" in named
+            ),
+            *sorted(name for name in named if name.startswith("street:")),
             *(f"type:{t}" for t, n in sorted(types.items()) if n >= MIN_GROUP and t != usual_type),
         )
         reference = {
@@ -145,6 +160,8 @@ class Space:
                 if (i := index.get(f"feature:{key}")) is not None:
                     x[row, i] = 1.0
             if flat.area and (i := index.get(f"area:{flat.area}")) is not None:
+                x[row, i] = 1.0
+            if flat.street and (i := index.get(f"street:{flat.street}")) is not None:
                 x[row, i] = 1.0
             if flat.property_type and (i := index.get(f"type:{flat.property_type}")) is not None:
                 x[row, i] = 1.0
@@ -185,12 +202,15 @@ def prior(
     priorities: dict[str, int],
     nice_to_have: Iterable[str],
     pinned: Iterable[str] = (),
+    places: dict[str, float] | None = None,
 ) -> Gaussian:
     """The starting belief about the person's taste, from their form.
 
     pinned names columns the person corrected ("that is not true"): they keep their starting
-    weight whatever the swipes say.
+    weight whatever the swipes say. places gives area: and street: columns a starting weight,
+    plus for more and minus for less.
     """
+    places = places or {}
     nice = set(nice_to_have)
     pinned = set(pinned)
     mean = np.zeros(len(space.columns))
@@ -207,7 +227,7 @@ def prior(
         elif kind == "photos":
             var[i] = PHOTOS_VARIANCE
         else:
-            var[i] = GROUP_VARIANCE
+            mean[i], var[i] = places.get(name, 0.0), GROUP_VARIANCE
         if name in pinned:
             var[i] = PINNED_VARIANCE
     return Gaussian(mean, np.diag(var))

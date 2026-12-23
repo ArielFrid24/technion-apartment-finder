@@ -298,3 +298,47 @@ def test_a_saved_flat_links_to_its_original_ad(conn, client):  # noqa: F811
     assert items[linked]["source"] == "demo"
     assert items[linked]["source_url"] == "https://example.invalid/ad"
     assert items[unlinked]["source_url"] is None
+
+
+def test_never_leaves_an_area_and_a_street_out_of_the_deck(fresh, client):
+    near = add_listing(fresh, neighborhood="קרוב", street="הגפן")
+    far = add_listing(fresh, neighborhood="רחוק", street="הגפן")
+    noisy = add_listing(fresh, neighborhood="קרוב", street="הראשי")
+    places = [
+        {"kind": "area", "name": "רחוק", "want": "never"},
+        {"kind": "street", "name": "הראשי", "city": CITY, "want": "never"},
+    ]
+    for result in (learning(fresh, places=places), deck(fresh, places=places)):
+        assert order(result) == [near]
+    # Without them, all three are in the deck
+    assert set(order(learning(fresh))) == {near, far, noisy}
+
+
+def test_more_and_less_tilt_the_deck_towards_a_street(fresh, client):
+    liked = [add_listing(fresh, street="האהוב") for _ in range(5)]
+    for _ in range(20):
+        add_listing(fresh, street="אחר")
+    places = [{"kind": "street", "name": "האהוב", "city": CITY, "want": "more"}]
+    first = [learning(fresh, seed=s, count=5, places=places).cards[0].id for s in range(20)]
+    # A quarter of the flats, yet most first cards come from the liked street
+    assert sum(card in liked for card in first) >= 15
+
+
+def test_a_street_needs_its_city(client):
+    response = client.post(
+        "/api/deck", json={"places": [{"kind": "street", "name": "הגפן", "want": "never"}]}
+    )
+    assert response.status_code == 422
+
+
+def test_the_places_list_counts_flats_by_area_and_street(conn, client):  # noqa: F811
+    add_listing(conn, neighborhood="שכונת בדיקה", street="רחוב בדיקה")
+    add_listing(conn, neighborhood="שכונת בדיקה", street="רחוב בדיקה")
+    found = {(p["kind"], p["name"]): p for p in client.get("/api/deck/places").json()}
+    assert found[("area", "שכונת בדיקה")]["flats"] == 2
+    assert found[("street", "רחוב בדיקה")] == {
+        "kind": "street",
+        "name": "רחוב בדיקה",
+        "city": CITY,
+        "flats": 2,
+    }

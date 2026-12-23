@@ -30,7 +30,17 @@ import { formatAgo, formatCount, formatDate, isStale } from './format'
 import { COLORS, DEAL_MARKS } from './mapStyle'
 import { t } from './strings'
 
-const GONE_SEEN_KEY = 'deck-gone-seen'
+const GONE_SEEN_KEY = 'deck-gone-seen-ids'
+
+/** The saved flats whose departure was acknowledged in this browser. */
+function loadGoneSeen(): number[] {
+  try {
+    const seen = JSON.parse(window.localStorage.getItem(GONE_SEEN_KEY) ?? '[]')
+    return Array.isArray(seen) ? seen.filter((id) => typeof id === 'number') : []
+  } catch {
+    return []
+  }
+}
 import { useFilteredSearch } from './useFilteredSearch'
 
 type Tab = 'list' | 'deck' | 'chat'
@@ -159,29 +169,22 @@ export default function App() {
       .catch(() => {})
   }, [])
 
-  // Saved flats that left the site since "Got it" was last pressed in this browser
-  const [goneSeen, setGoneSeen] = useState(() => window.localStorage.getItem(GONE_SEEN_KEY))
+  // Saved flats gone from the site that "Got it" has not yet been pressed for, in this
+  // browser. Kept by id, not by date: a departure is dated back to the ad's last sighting, so
+  // one found later can carry an earlier date.
+  const [goneSeen, setGoneSeen] = useState<number[]>(loadGoneSeen)
   const newlyGone = useMemo(
     () =>
       saved
-        .filter(
-          (item) =>
-            item.status === 'gone' &&
-            item.gone_at != null &&
-            (goneSeen == null || Date.parse(item.gone_at) > Date.parse(goneSeen)),
-        )
+        .filter((item) => item.status === 'gone' && !goneSeen.includes(item.listing_id))
         .map((item) => item.listing_id),
     [saved, goneSeen],
   )
   const seeGone = useCallback(() => {
-    // The latest departure seen, not the clock, so a flat that goes later still counts
-    const latest = saved
-      .map((item) => item.gone_at)
-      .filter((at): at is string => at != null)
-      .reduce((a, b) => (Date.parse(a) > Date.parse(b) ? a : b), goneSeen ?? '1970-01-01T00:00:00Z')
-    window.localStorage.setItem(GONE_SEEN_KEY, latest)
-    setGoneSeen(latest)
-  }, [saved, goneSeen])
+    const seen = [...goneSeen, ...newlyGone]
+    window.localStorage.setItem(GONE_SEEN_KEY, JSON.stringify(seen))
+    setGoneSeen(seen)
+  }, [goneSeen, newlyGone])
 
   if (error) {
     return (

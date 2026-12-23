@@ -11,6 +11,7 @@ import {
   fetchDeck,
   fetchLastSwipe,
   fetchLearned,
+  fetchPlaces,
   fetchShortlist,
   forgetSwipes,
   undoSwipe,
@@ -20,6 +21,7 @@ import { GoneBadge } from './App'
 import DeckProfile from './DeckProfile'
 import type { Fixture } from './deckFixtures'
 import type {
+  AreaOrStreet,
   DeckCard,
   DeckRequest,
   FeatureName,
@@ -29,6 +31,8 @@ import type {
   ListingPoint,
   ListingPoints,
   NearMiss,
+  PlacePreference,
+  PlaceWant,
   Priorities,
   ShortlistItem,
 } from './api'
@@ -92,6 +96,8 @@ interface Preferences {
   niceToHave: string[]
   /** Learnt tastes said to be wrong ("not true"), by the taste model's column */
   ignore?: string[]
+  /** Areas and streets to see more of, less of or never */
+  places?: PlacePreference[]
 }
 
 const DEFAULT_PRIORITIES: Priorities = { price: 2, walk: 2, size: 1, deal: 2, features: 1 }
@@ -116,6 +122,7 @@ function toRequest(preferences: Preferences): DeckRequest {
     priorities: preferences.priorities,
     nice_to_have: preferences.niceToHave,
     ignore: preferences.ignore ?? [],
+    places: preferences.places ?? [],
     count: BATCH,
   }
 }
@@ -318,6 +325,7 @@ function Setup({
   )
   const [nice, setNice] = useState<string[]>(initial?.niceToHave ?? [])
   const [allFeatures, setAllFeatures] = useState(false)
+  const [places, setPlaces] = useState<PlacePreference[]>(initial?.places ?? [])
 
   // Every feature some active listing states, from the database, most stated first
   const stated = featureNames.filter((feature) => feature.listings > 0)
@@ -354,7 +362,7 @@ function Setup({
       className="deck-setup"
       onSubmit={(event) => {
         event.preventDefault()
-        onStart({ must, priorities, niceToHave: nice })
+        onStart({ must, priorities, niceToHave: nice, places })
       }}
     >
       <h2>{t.deck.setupTitle}</h2>
@@ -403,6 +411,9 @@ function Setup({
         )}
       </div>
 
+      <h3>{t.deck.placesTitle}</h3>
+      <PlacePicker places={places} onChange={setPlaces} />
+
       <h3>{t.deck.prioritiesTitle}</h3>
       <div className="deck-priorities">
         {ASPECTS.map((aspect) => (
@@ -429,6 +440,124 @@ function Setup({
         {t.deck.start}
       </button>
     </form>
+  )
+}
+
+const WANTS: PlaceWant[] = ['more', 'less', 'never']
+
+const placeLabel = (place: { kind: 'area' | 'street'; name: string; city?: string | null }) =>
+  t.deck.placeName(place.kind, place.name, place.city ?? null)
+
+/** Areas and streets to see more of, less of or never: pick how, then type and choose one. */
+function PlacePicker({
+  places,
+  onChange,
+}: {
+  places: PlacePreference[]
+  onChange: (places: PlacePreference[]) => void
+}) {
+  const [options, setOptions] = useState<AreaOrStreet[] | null>(null)
+  const [failed, setFailed] = useState(false)
+  const [want, setWant] = useState<PlaceWant>('more')
+  const [typed, setTyped] = useState('')
+
+  useEffect(() => {
+    const controller = new AbortController()
+    fetchPlaces(controller.signal)
+      .then(setOptions)
+      .catch((e: Error) => e.name !== 'AbortError' && setFailed(true))
+    return () => controller.abort()
+  }, [])
+
+  const byLabel = useMemo(
+    () => new Map((options ?? []).map((option) => [placeLabel(option), option])),
+    [options],
+  )
+
+  function add(text: string) {
+    const option = byLabel.get(text.trim())
+    if (!option) return
+    const label = placeLabel(option)
+    onChange([
+      ...places.filter((place) => placeLabel(place) !== label),
+      {
+        kind: option.kind,
+        name: option.name,
+        city: option.kind === 'street' ? option.city : null,
+        want,
+      },
+    ])
+    setTyped('')
+  }
+
+  if (failed) return <p className="deck-help">{t.deck.placesFailed}</p>
+  return (
+    <>
+      <p className="deck-help">{t.deck.placesHelp}</p>
+      <fieldset className="deck-priority deck-places-want">
+        <legend>{t.deck.placeWant}</legend>
+        <div className="deck-levels deck-wants">
+          {WANTS.map((value) => (
+            <button
+              type="button"
+              key={value}
+              className={`deck-level${want === value ? ' deck-level-on' : ''}`}
+              aria-pressed={want === value}
+              onClick={() => setWant(value)}
+            >
+              {t.deck.wants[value]}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <label className="filter-field deck-place-field">
+        <span>{t.deck.placeInput}</span>
+        <input
+          list="deck-place-options"
+          value={typed}
+          placeholder={t.deck.placePlaceholder}
+          disabled={!options}
+          onChange={(event) => {
+            setTyped(event.target.value)
+            // Choosing from the list adds the place at once
+            if (byLabel.has(event.target.value.trim())) add(event.target.value)
+          }}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return
+            event.preventDefault()
+            add(typed)
+          }}
+        />
+      </label>
+      <datalist id="deck-place-options">
+        {(options ?? []).map((option) => (
+          <option key={`${option.kind}:${option.city}:${option.name}`} value={placeLabel(option)}>
+            {t.deck.placeKind(option.kind, option.flats)}
+          </option>
+        ))}
+      </datalist>
+      {places.length > 0 && (
+        <ul className="chips deck-places">
+          {places.map((place) => {
+            const text = `${t.deck.wants[place.want]} · ${placeLabel(place)}`
+            return (
+              <li key={placeLabel(place)}>
+                <button
+                  type="button"
+                  className={`chip deck-place deck-place-${place.want}`}
+                  aria-label={t.deck.placeRemove(text)}
+                  onClick={() =>
+                    onChange(places.filter((other) => placeLabel(other) !== placeLabel(place)))
+                  }
+                >
+                  {text} <span aria-hidden="true">×</span>
+                </button>
+              </li>
+            )
+          })}
+        </ul>
+      )}
+    </>
   )
 }
 

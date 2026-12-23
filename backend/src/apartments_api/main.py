@@ -28,6 +28,7 @@ from apartments_api.agent_log import (
 from apartments_api.db import get_agent_conn, get_conn, get_log_conn
 from apartments_api.deck import (
     AlreadySwiped,
+    AreaOrStreet,
     Deck,
     DeckRequest,
     LastSwipe,
@@ -36,6 +37,7 @@ from apartments_api.deck import (
     ShortlistItem,
     SwipeEdit,
     SwipeIn,
+    areas_and_streets,
     build_deck,
     edit_swipe,
     forget_swipes,
@@ -273,6 +275,12 @@ def search(request: SearchRequest, conn: psycopg.Connection = Depends(get_conn))
     except SearchError as e:
         # {field, problem, unknown, allowed}: enough for the agent to correct its form
         raise HTTPException(status_code=422, detail=e.detail) from e
+
+
+@app.get("/api/deck/places")
+def get_places(conn: psycopg.Connection = Depends(get_conn)) -> list[AreaOrStreet]:
+    """Areas and streets to see more of, less of or never in the deck, with their flats."""
+    return areas_and_streets(conn)
 
 
 @app.post("/api/deck")

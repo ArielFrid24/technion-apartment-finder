@@ -33,7 +33,7 @@ from typing import Literal
 import numpy as np
 import psycopg
 from psycopg.types.json import Jsonb
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 from apartments_api import deck_model as model
 from apartments_api.search import (
@@ -75,6 +75,26 @@ class Priorities(BaseModel):
     features: int = Field(1, ge=0, le=3, description="The nice-to-have features")
 
 
+class PlacePreference(BaseModel):
+    """An area or a street to see more of, less of, or never, in the deck only."""
+
+    kind: Literal["area", "street"]
+    name: str = Field(min_length=1, max_length=100)
+    # Needed for a street, since some street names are in more than one city
+    city: str | None = Field(None, max_length=100)
+    want: Literal["more", "less", "never"]
+
+    @model_validator(mode="after")
+    def _street_has_city(self) -> "PlacePreference":
+        if self.kind == "street" and not self.city:
+            raise ValueError("a street needs its city")
+        return self
+
+    @property
+    def column(self) -> str:
+        return f"area:{self.name}" if self.kind == "area" else f"street:{self.city}/{self.name}"
+
+
 class DeckRequest(BaseModel):
     must: SearchRequest = Field(default_factory=SearchRequest)
     priorities: Priorities = Field(default_factory=Priorities)
@@ -84,6 +104,7 @@ class DeckRequest(BaseModel):
     # Learnt tastes the person said are wrong, by column (feature:balcony, area:..., aspect:walk):
     # they stay where the form put them
     ignore: list[str] = Field(default_factory=list, max_length=200)
+    places: list[PlacePreference] = Field(default_factory=list, max_length=60)
 
     @field_validator("ignore")
     @classmethod
@@ -181,12 +202,57 @@ def build_deck(
     """The next cards: flats passing the must-haves that have not been swiped yet."""
     _check_features(conn, request.nice_to_have)
     swiped = {row["listing_id"] for row in conn.execute("SELECT listing_id FROM swipes")}
-    pool = [f for f in _passing(conn, request.must) if f.id not in swiped]
+    never = _never(conn, request.places)
+    pool = [f for f in _passing(conn, request.must) if f.id not in swiped and f.id not in never]
     if request.policy == "fixed":
         deck = _fixed_deck(conn, request, pool, len(swiped))
     else:
-        deck = _learning_deck(conn, request, pool, swiped, rng or np.random.default_rng())
+        deck = _learning_deck(conn, request, pool, swiped, never, rng or np.random.default_rng())
     return _with_images(conn, deck)
+
+
+NEVER = """
+    SELECT id FROM listings
+    WHERE neighborhood = ANY(%(areas)s)
+       OR (city || '/' || street) = ANY(%(streets)s)
+"""
+
+
+class AreaOrStreet(BaseModel):
+    """An area or a street with active flats, for the deck's form to offer."""
+
+    kind: Literal["area", "street"]
+    name: str
+    city: str
+    flats: int
+
+
+PLACES = """
+    SELECT 'area' AS kind, neighborhood AS name, min(city) AS city, count(*) AS flats
+    FROM area_listings
+    WHERE status = 'active' AND neighborhood IS NOT NULL
+    GROUP BY neighborhood
+    UNION ALL
+    SELECT 'street', street, city, count(*)
+    FROM area_listings
+    WHERE status = 'active' AND street IS NOT NULL
+    GROUP BY city, street
+    ORDER BY flats DESC, name
+"""
+
+
+def areas_and_streets(conn: psycopg.Connection) -> list[AreaOrStreet]:
+    """Every area and street with active flats, the most flats first."""
+    return [AreaOrStreet(**row) for row in conn.execute(PLACES)]
+
+
+def _never(conn: psycopg.Connection, places: list[PlacePreference]) -> set[int]:
+    """The flats in an area or on a street the person never wants in their deck."""
+    areas = [p.name for p in places if p.want == "never" and p.kind == "area"]
+    streets = [f"{p.city}/{p.name}" for p in places if p.want == "never" and p.kind == "street"]
+    if not areas and not streets:
+        return set()
+    return {row["id"] for row in conn.execute(NEVER, {"areas": areas, "streets": streets})}
 
 
 def _with_images(conn: psycopg.Connection, deck: Deck) -> Deck:
@@ -276,7 +342,8 @@ def _fixed_deck(
 
 FLATS = """
     SELECT l.id, l.price, l.size_sqm, l.features, l.quality_flags, l.neighborhood,
-           l.property_type, jsonb_array_length(coalesce(l.image_urls, '[]'::jsonb)) AS photos,
+           l.city, l.street, l.property_type,
+           jsonb_array_length(coalesce(l.image_urls, '[]'::jsonb)) AS photos,
            l.status = 'active' AS active, p.mid,
            (SELECT min(w.walk_minutes)::float FROM listing_walks w
             WHERE w.listing_id = l.id) AS walk
@@ -301,6 +368,7 @@ def _flat(row: dict) -> model.Flat:
         area=row["neighborhood"],
         property_type=row["property_type"],
         photos=row["photos"],
+        street=f"{row['city']}/{row['street']}" if row["street"] else None,
     )
 
 
@@ -395,8 +463,9 @@ def _taste(conn: psycopg.Connection, request: DeckRequest):
     rows = {row["id"]: row for row in conn.execute(FLATS)}
     flats = {flat_id: _flat(row) for flat_id, row in rows.items()}
     vocabulary = [row["key"] for row in conn.execute("SELECT key FROM features")]
+    places = {p.column: p for p in request.places if p.want != "never"}
     space = model.Space.from_flats(
-        (flats[i] for i, row in rows.items() if row["active"]), vocabulary
+        (flats[i] for i, row in rows.items() if row["active"]), vocabulary, places
     )
     history = [
         model.Swiped(flats[s["listing_id"]], s["decision"] == "right", s["reason"])
@@ -404,7 +473,14 @@ def _taste(conn: psycopg.Connection, request: DeckRequest):
         if s["listing_id"] in flats
     ]
     start = model.prior(
-        space, request.priorities.model_dump(), request.nice_to_have, request.ignore
+        space,
+        request.priorities.model_dump(),
+        request.nice_to_have,
+        request.ignore,
+        {
+            column: model.PLACE_STRENGTH if p.want == "more" else -model.PLACE_STRENGTH
+            for column, p in places.items()
+        },
     )
     belief = model.fit(start, *model.observations(space, history))
     return space, flats, history, start, belief
@@ -415,12 +491,13 @@ def _learning_deck(
     request: DeckRequest,
     pool: list[Found],
     swiped: set[int],
+    never: set[int],
     rng: np.random.Generator,
 ) -> Deck:
     """The learning order: Thompson sampling from a taste model fitted to every swipe."""
     space, flats, history, start, belief = _taste(conn, request)
 
-    near = _near_misses(conn, request.must, {f.id for f in pool}, swiped)
+    near = _near_misses(conn, request.must, {f.id for f in pool}, swiped | never)
     near_slot = _near_miss_slot(conn, request.count) if near else None
     # Flats known to pass every must-have are chosen from first, as in the search
     matches = [f for f in pool if f.status == "match"]
@@ -525,9 +602,13 @@ def learned(conn: psycopg.Connection, request: DeckRequest) -> Learned:
     x = space.design([s.flat for s in history])
     kept = np.array([s.right for s in history])
     stated = request.priorities.model_dump()
+    # An area or a street the person set is no news
+    set_by_person = {p.column for p in request.places}
     found = []
     for i, column in enumerate(space.columns):
-        if column in request.ignore or column in ("bias", "photos"):
+        if column in request.ignore or column in ("bias", "photos") or column in set_by_person:
+            continue
+        if column.startswith("street:"):
             continue
         kind, _, key = column.partition(":")
         weight, start_weight = float(belief.mean[i]), float(start.mean[i])
