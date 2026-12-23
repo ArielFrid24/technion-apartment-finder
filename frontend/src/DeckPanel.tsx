@@ -16,6 +16,7 @@ import {
   undoSwipe,
 } from './api'
 import { FIXTURES, POINTS, fixtureDeck, fixtureName } from './deckFixtures'
+import { GoneBadge } from './App'
 import DeckProfile from './DeckProfile'
 import type { Fixture } from './deckFixtures'
 import type {
@@ -128,6 +129,9 @@ interface Props {
   onHighlight: (ids: number[]) => void
   /** The shortlist changed: a flat was kept, moved, undone or all were forgotten */
   onSavedChange: () => void
+  /** Saved flats that left the site since they were last acknowledged */
+  newlyGone: number[]
+  onGoneSeen: () => void
 }
 
 type View = 'setup' | 'deck' | 'learned' | 'shortlist'
@@ -139,6 +143,8 @@ export default function DeckPanel({
   onSelect,
   onHighlight,
   onSavedChange,
+  newlyGone,
+  onGoneSeen,
 }: Props) {
   const [preferences, setPreferences] = useState<Preferences | null>(loadPreferences)
   const [view, setView] = useState<View>(preferences ? 'deck' : 'setup')
@@ -215,6 +221,7 @@ export default function DeckPanel({
         {view !== 'shortlist' && (
           <button className="chip" onClick={() => setView('shortlist')}>
             {t.deck.shortlist(shortlistCount ?? 0)}
+            {newlyGone.length > 0 && <GoneBadge count={newlyGone.length} />}
           </button>
         )}
         {(preferences || (shortlistCount ?? 0) > 0) && (
@@ -249,7 +256,14 @@ export default function DeckPanel({
       {view === 'learned' && preferences && (
         <Learned preferences={preferences} label={label} onChange={keep} />
       )}
-      {view === 'shortlist' && <Shortlist onSelect={onSelect} onCount={setShortlistCount} />}
+      {view === 'shortlist' && (
+        <Shortlist
+          onSelect={onSelect}
+          onCount={setShortlistCount}
+          newlyGone={newlyGone}
+          onGoneSeen={onGoneSeen}
+        />
+      )}
       {SHOW_DATA_SWITCH && <DataSwitch />}
     </div>
   )
@@ -1246,9 +1260,13 @@ function Learned({
 function Shortlist({
   onSelect,
   onCount,
+  newlyGone,
+  onGoneSeen,
 }: {
   onSelect: (id: number) => void
   onCount: (n: number) => void
+  newlyGone: number[]
+  onGoneSeen: () => void
 }) {
   const [items, setItems] = useState<ShortlistItem[] | null>(null)
   const [failed, setFailed] = useState(false)
@@ -1325,6 +1343,16 @@ function Shortlist({
           {error}
         </p>
       )}
+      {newlyGone.length > 0 && (
+        <div className="deck-gone-news">
+          <p>
+            <strong>{t.deck.goneNews(newlyGone.length)}</strong> {t.deck.goneHint(newlyGone.length)}
+          </p>
+          <button className="chip" onClick={onGoneSeen}>
+            {t.deck.goneSeen}
+          </button>
+        </div>
+      )}
       {links.length > 0 && (
         <button className="chip deck-copy-links" onClick={copyLinks}>
           {copied ? `✓ ${t.deck.copiedLinks(links.length)}` : t.deck.copyLinks(links.length)}
@@ -1335,7 +1363,16 @@ function Shortlist({
       </p>
       <ul className="deck-shortlist">
         {items.map((item) => (
-          <li key={item.swipe_id} className={item.status === 'gone' ? 'deck-gone' : undefined}>
+          <li
+            key={item.swipe_id}
+            className={
+              item.status !== 'gone'
+                ? undefined
+                : newlyGone.includes(item.listing_id)
+                  ? 'deck-gone deck-gone-new'
+                  : 'deck-gone'
+            }
+          >
             <button className="deck-short-main" onClick={() => onSelect(item.listing_id)}>
               <span className="card-price">
                 {item.price != null ? formatPrice(item.price) : t.priceNotStated}

@@ -607,8 +607,9 @@ class ShortlistItem(BaseModel):
     listing_id: int
     note: str | None
     swiped_at: datetime
-    # "gone" once the ad has left the site
+    # "gone" once the ad has left the site, and since when
     status: str
+    gone_at: datetime | None
     price: int | None
     rooms: float | None
     neighborhood: str | None
@@ -710,7 +711,7 @@ def edit_swipe(conn: psycopg.Connection, swipe_id: int, edit: SwipeEdit) -> bool
 
 SHORTLIST = """
     SELECT s.id AS swipe_id, s.listing_id, s.note, s.swiped_at,
-           l.status, l.price, l.rooms::float AS rooms, l.neighborhood,
+           l.status, l.gone_at, l.price, l.rooms::float AS rooms, l.neighborhood,
            (SELECT min(w.walk_minutes)::float FROM listing_walks w
             WHERE w.listing_id = l.id) AS walk_minutes,
            (SELECT deal FROM price_estimates p WHERE p.listing_id = l.id) AS deal,

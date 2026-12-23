@@ -14,6 +14,7 @@ import type {
   Health,
   ListingPoint,
   ListingPoints,
+  ShortlistItem,
   WalkAreas,
 } from './api'
 import ChatPanel from './ChatPanel'
@@ -28,6 +29,8 @@ import type { Filters, Shown, Sort } from './filters'
 import { formatAgo, formatCount, formatDate, isStale } from './format'
 import { COLORS, DEAL_MARKS } from './mapStyle'
 import { t } from './strings'
+
+const GONE_SEEN_KEY = 'deck-gone-seen'
 import { useFilteredSearch } from './useFilteredSearch'
 
 type Tab = 'list' | 'deck' | 'chat'
@@ -148,12 +151,37 @@ export default function App() {
   }, [])
 
   // The flats kept in RooMate, marked with a heart on the map in every tab
-  const [savedIds, setSavedIds] = useState<number[]>([])
+  const [saved, setSaved] = useState<ShortlistItem[]>([])
+  const savedIds = useMemo(() => saved.map((item) => item.listing_id), [saved])
   const refreshSaved = useCallback(() => {
     fetchShortlist()
-      .then((items) => setSavedIds(items.map((item) => item.listing_id)))
+      .then(setSaved)
       .catch(() => {})
   }, [])
+
+  // Saved flats that left the site since "Got it" was last pressed in this browser
+  const [goneSeen, setGoneSeen] = useState(() => window.localStorage.getItem(GONE_SEEN_KEY))
+  const newlyGone = useMemo(
+    () =>
+      saved
+        .filter(
+          (item) =>
+            item.status === 'gone' &&
+            item.gone_at != null &&
+            (goneSeen == null || Date.parse(item.gone_at) > Date.parse(goneSeen)),
+        )
+        .map((item) => item.listing_id),
+    [saved, goneSeen],
+  )
+  const seeGone = useCallback(() => {
+    // The latest departure seen, not the clock, so a flat that goes later still counts
+    const latest = saved
+      .map((item) => item.gone_at)
+      .filter((at): at is string => at != null)
+      .reduce((a, b) => (Date.parse(a) > Date.parse(b) ? a : b), goneSeen ?? '1970-01-01T00:00:00Z')
+    window.localStorage.setItem(GONE_SEEN_KEY, latest)
+    setGoneSeen(latest)
+  }, [saved, goneSeen])
 
   if (error) {
     return (
@@ -261,6 +289,7 @@ export default function App() {
                 }}
               >
                 {name === 'deck' ? <RooMateName /> : TAB_NAMES[name]}
+                {name === 'deck' && newlyGone.length > 0 && <GoneBadge count={newlyGone.length} />}
               </button>
             ))}
             <button
@@ -295,6 +324,8 @@ export default function App() {
               onSelect={pick}
               onHighlight={showCard}
               onSavedChange={refreshSaved}
+              newlyGone={newlyGone}
+              onGoneSeen={seeGone}
             />
           </div>
           <div className="side-body" hidden={tab !== 'chat'}>
@@ -335,6 +366,17 @@ export default function App() {
 const TAB_NAMES: Record<Tab, string> = { list: t.tabList, deck: t.tabDeck, chat: t.tabChat }
 
 /** RooMate with its capital M in the deck's red: "roommate", with a Roo and a Mate */
+export function GoneBadge({ count }: { count: number }) {
+  return (
+    <>
+      <span className="gone-badge" aria-hidden="true">
+        {count}
+      </span>
+      <span className="visually-hidden">{`, ${t.deck.goneNews(count)}`}</span>
+    </>
+  )
+}
+
 function RooMateName() {
   const at = t.tabDeck.indexOf('M', 1)
   if (at < 0) return <>{t.tabDeck}</>

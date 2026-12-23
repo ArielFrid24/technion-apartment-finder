@@ -334,6 +334,7 @@ export interface ShortlistItem {
   note: string | null
   swiped_at: string
   status: string
+  gone_at: string | null
   price: number | null
   rooms: number | null
   neighborhood: string | null

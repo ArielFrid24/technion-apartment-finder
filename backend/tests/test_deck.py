@@ -131,11 +131,12 @@ def test_the_shortlist_holds_right_swipes_including_gone_flats(conn, client):  #
     swipe(client, liked)
     gone_swipe = swipe(client, gone).json()["id"]
     swipe(client, disliked, "left")
-    conn.execute("UPDATE listings SET status = 'gone' WHERE id = %s", (gone,))
+    conn.execute("UPDATE listings SET status = 'gone', gone_at = now() WHERE id = %s", (gone,))
     client.patch(f"/api/swipes/{gone_swipe}", json={"note": "call Sunday"})
     items = {item["listing_id"]: item for item in client.get("/api/shortlist").json()}
     assert set(items) >= {liked, gone} and disliked not in items
     assert items[gone]["status"] == "gone" and items[gone]["note"] == "call Sunday"
+    assert items[gone]["gone_at"] is not None and items[liked]["gone_at"] is None
 
 
 def test_moving_a_flat_to_the_shortlist_drops_its_left_reason(conn, client):  # noqa: F811

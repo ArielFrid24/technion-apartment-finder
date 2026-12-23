@@ -20,6 +20,9 @@
   /* As text: 5.0:1 on white, 5.2:1 on the dark of the active tab */
   --roo-ink: #d81b46;
   --roo-on-dark: #ff6b85;
+  /* Red text on a red wash, 6.6:1 */
+  --roo-wash: #fde8ec;
+  --roo-deep: #a3123a;
   --shadow: 0 6px 24px rgba(18, 48, 46, 0.16);
   --shadow-soft: 0 2px 10px rgba(18, 48, 46, 0.1);
   --radius: 14px;
@@ -2068,6 +2071,50 @@ button {
   cursor: pointer;
 }
 
+/* Saved flats that left the site since last acknowledged */
+.gone-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  margin-inline-start: 6px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--roo-ink);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  vertical-align: middle;
+}
+
+.deck-gone-news {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  margin-block-end: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--roo-wash);
+  color: var(--roo-deep);
+}
+
+.deck-gone-news p {
+  margin: 0;
+  text-wrap: pretty;
+}
+
+.deck-gone-news .chip {
+  flex-shrink: 0;
+}
+
+.deck-shortlist li.deck-gone-new {
+  border-color: var(--roo-ink);
+  box-shadow: 0 0 0 1px var(--roo-ink);
+}
+
 .deck-copy-links {
   margin-block-end: 8px;
   font-variant-numeric: tabular-nums;
@@ -2381,8 +2428,8 @@ button {
 
 .deck-profile-why li {
   border-color: transparent;
-  background: #fde8ec;
-  color: #a3123a;
+  background: var(--roo-wash);
+  color: var(--roo-deep);
 }
 
 .deck-profile-text {

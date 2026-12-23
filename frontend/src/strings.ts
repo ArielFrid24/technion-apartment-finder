@@ -275,6 +275,12 @@ const en = {
     notePlaceholder: 'Called? Viewing on…?',
     remove: 'Remove',
     original: 'Original ad',
+    goneNews: (n: number) =>
+      n === 1
+        ? 'A flat you saved is no longer available'
+        : `${n} flats you saved are no longer available`,
+    goneHint: (n: number): string => (n === 1 ? 'It is marked below.' : 'They are marked below.'),
+    goneSeen: 'Got it',
     copyLinks: (n: number) => (n === 1 ? 'Copy the link' : `Copy all ${n} links`),
     copiedLinks: (n: number) => (n === 1 ? 'Link copied' : `${n} links copied`),
     copyFailed: 'Unable to copy. Allow clipboard access and try again.',
@@ -575,6 +581,9 @@ const he: typeof en = {
     notePlaceholder: 'התקשרתי? צפייה ב…?',
     remove: 'להסיר',
     original: 'למודעה',
+    goneNews: (n) => (n === 1 ? 'דירה ששמרת כבר לא זמינה' : `${n} דירות ששמרת כבר לא זמינות`),
+    goneHint: (n) => (n === 1 ? 'היא מסומנת למטה.' : 'הן מסומנות למטה.'),
+    goneSeen: 'הבנתי',
     copyLinks: (n) => (n === 1 ? 'להעתיק את הקישור' : `להעתיק את כל ${n} הקישורים`),
     copiedLinks: (n) => (n === 1 ? 'הקישור הועתק' : `${n} קישורים הועתקו`),
     copyFailed: 'לא הצלחנו להעתיק. כדאי לאשר גישה ללוח ולנסות שוב.',
