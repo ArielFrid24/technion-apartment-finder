@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from apartments_api.db import get_conn
+from apartments_api.listings import listing_detail
 from apartments_api.main import app
 from apartments_api.search import SearchError, SearchRequest, run_search
 
@@ -329,3 +330,14 @@ def test_the_project_example_runs_on_real_data(conn):
     )
     assert all(listing.walk_minutes <= 10 for listing in result.listings)
     assert set(result.unknown_counts) <= {"feature:pets_allowed"}
+
+
+def test_a_hidden_area_is_left_out_but_its_flats_still_open(conn):
+    conn.execute(
+        "INSERT INTO hidden_areas (city, neighborhood, reason) VALUES (%s, 'רחוק', 'test')",
+        (CITY,),
+    )
+    near = add_listing(conn, neighborhood="קרוב")
+    far = add_listing(conn, neighborhood="רחוק")
+    assert statuses(search(conn)) == {near: "match"}
+    assert listing_detail(conn, far) is not None

@@ -282,7 +282,9 @@ FLATS = """
             WHERE w.listing_id = l.id) AS walk
     FROM listings l
     LEFT JOIN price_estimates p ON p.listing_id = l.id
-    WHERE l.status = 'active' OR l.id IN (SELECT listing_id FROM swipes)
+    -- New cards only from the area; every swiped flat still teaches, wherever it is
+    WHERE (l.status = 'active' AND l.id IN (SELECT id FROM area_listings))
+       OR l.id IN (SELECT listing_id FROM swipes)
 """
 
 

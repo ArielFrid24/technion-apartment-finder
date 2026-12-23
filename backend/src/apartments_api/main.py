@@ -85,10 +85,10 @@ MAP_POINTS = """
            -- The first photo, for a card in the list; empty when the ad has none
            image_urls ->> 0 AS image,
            -- The fair-price verdict: good_deal, fair or expensive; empty without an estimate
-           (SELECT deal FROM price_estimates p WHERE p.listing_id = listings.id) AS deal,
+           (SELECT deal FROM price_estimates p WHERE p.listing_id = area_listings.id) AS deal,
            (SELECT min(w.walk_minutes)::float FROM listing_walks w
-            WHERE w.listing_id = listings.id) AS walk_minutes
-    FROM listings
+            WHERE w.listing_id = area_listings.id) AS walk_minutes
+    FROM area_listings
     WHERE status = 'active' AND location IS NOT NULL
     ORDER BY id
 """
@@ -128,7 +128,7 @@ def health(conn: psycopg.Connection = Depends(get_conn)) -> dict[str, Any]:
     and says when the data was last brought up to date and how its checks went."""
     row = conn.execute(
         "SELECT count(*) FILTER (WHERE status = 'active') AS active, "
-        "count(*) FILTER (WHERE status = 'gone') AS gone FROM listings"
+        "count(*) FILTER (WHERE status = 'gone') AS gone FROM area_listings"
     ).fetchone()
     last = conn.execute(
         """
@@ -157,7 +157,7 @@ def list_features(conn: psycopg.Connection = Depends(get_conn)) -> list[FeatureN
     rows = conn.execute(
         """
         SELECT f.key, f.label_he, f.label_en,
-               (SELECT count(*) FROM listings l
+               (SELECT count(*) FROM area_listings l
                 WHERE l.status = 'active' AND l.features ? f.key) AS listings
         FROM features f
         ORDER BY listings DESC, f.label_en

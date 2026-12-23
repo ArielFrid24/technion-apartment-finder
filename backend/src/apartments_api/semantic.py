@@ -70,7 +70,7 @@ def rank_by_meaning(
         SELECT l.id, l.description, l.neighborhood, l.price,
                (1 - (e.embedding <=> %(query)s::vector))::float AS score
         FROM listing_embeddings e
-        JOIN listings l ON l.id = e.listing_id
+        JOIN area_listings l ON l.id = e.listing_id
         WHERE e.model = %(model)s
           AND l.status = 'active'
           AND (%(ids)s::bigint[] IS NULL OR l.id = ANY(%(ids)s))

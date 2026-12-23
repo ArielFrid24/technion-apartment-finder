@@ -99,7 +99,7 @@ def active_descriptions(
 ) -> dict[int, str]:
     rows = conn.execute(
         """
-        SELECT id, description FROM listings
+        SELECT id, description FROM area_listings
         WHERE status = 'active' AND description IS NOT NULL
           AND (%(ids)s::bigint[] IS NULL OR id = ANY(%(ids)s))
         """,

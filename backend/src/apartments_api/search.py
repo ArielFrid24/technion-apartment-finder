@@ -275,10 +275,10 @@ def _known(conn: psycopg.Connection, query: str) -> set[str]:
 # even for gone listings, so a name is never refused just because nothing is active now.
 VOCABULARY = {
     "features": "SELECT key AS name FROM features",
-    "property_types": "SELECT DISTINCT property_type AS name FROM listings "
+    "property_types": "SELECT DISTINCT property_type AS name FROM area_listings "
     "WHERE property_type IS NOT NULL",
-    "cities": "SELECT DISTINCT city AS name FROM listings",
-    "neighborhoods": "SELECT DISTINCT neighborhood AS name FROM listings "
+    "cities": "SELECT DISTINCT city AS name FROM area_listings",
+    "neighborhoods": "SELECT DISTINCT neighborhood AS name FROM area_listings "
     "WHERE neighborhood IS NOT NULL",
     "walk_groups": "SELECT DISTINCT group_key AS name FROM destinations",
     "bus_groups": "SELECT DISTINCT group_key AS name FROM transit_connections",
@@ -353,7 +353,7 @@ def run_search(conn: psycopg.Connection, request: SearchRequest) -> SearchResult
                 WHERE w.listing_id = l.id AND (%s::text IS NULL OR d.group_key = %s))
                    AS walk_minutes
                {", checks.*" if conditions else ""}
-        FROM listings l
+        FROM area_listings l
         {f"CROSS JOIN LATERAL (SELECT {columns}) checks" if conditions else ""}
         WHERE l.status = 'active' {f"AND {not_false}" if conditions else ""}
         ORDER BY {SORTS[request.sort]}, l.id
