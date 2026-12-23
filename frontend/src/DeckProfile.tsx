@@ -8,7 +8,7 @@ import { fetchListing } from './api'
 import type { ListingDetail, ListingPoint } from './api'
 import { destinationName, formatDate, formatPrice, formatWalk, propertyTypeLabel } from './format'
 import { PriceBar } from './ListingPanel'
-import { PerRoomTag } from './RoomsField'
+import { PerRoomTag } from './FilterFields'
 import { t } from './strings'
 
 const GROW_MS = 320

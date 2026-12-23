@@ -4,21 +4,27 @@ import type { ListingPoint } from './api'
 
 /** What the student narrowed the search to. Empty values mean "any". */
 export interface Filters {
+  minPrice: number | null
   maxPrice: number | null
-  rooms: number | null
-  /** Whether rooms is the most (true) or the least (false) wanted */
-  roomsAtMost: boolean
+  minRooms: number | null
+  maxRooms: number | null
   maxWalk: number | null
   features: string[]
 }
 
 export const NO_FILTERS: Filters = {
+  minPrice: null,
   maxPrice: null,
-  rooms: null,
-  roomsAtMost: false,
+  minRooms: null,
+  maxRooms: null,
   maxWalk: null,
   features: [],
 }
+
+// The choices the filters offer, for the list and the deck alike
+export const PRICES = [1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 6000]
+export const ROOMS = [1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5]
+export const WALKS = [10, 15, 20, 30]
 
 export type Sort = 'deal' | 'price' | 'walk' | 'newest'
 

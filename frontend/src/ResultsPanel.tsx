@@ -3,12 +3,10 @@ import type { FeatureName } from './api'
 import { featureLabel, formatCount, formatPrice, openCondition } from './format'
 import { COLORS } from './mapStyle'
 import type { Filters, Shown, Sort } from './filters'
-import { NO_FILTERS } from './filters'
+import { NO_FILTERS, PRICES, ROOMS, WALKS } from './filters'
 import { t } from './strings'
-import { PerRoomTag, RoomsField } from './RoomsField'
+import { PerRoomTag, RangeField } from './FilterFields'
 
-const PRICES = [2000, 2500, 3000, 3500, 4000, 5000]
-const WALKS = [10, 15, 20, 30]
 // The feature filters shown before "more": the vocabulary comes most stated first
 const FIRST_FEATURES = 8
 const PAGE = 40
@@ -49,8 +47,10 @@ export default function ResultsPanel({
   const [allFeatures, setAllFeatures] = useState(false)
   const possible = shown.filter((listing) => listing.unknown?.length).length
   const filtering =
+    filters.minPrice !== null ||
     filters.maxPrice !== null ||
-    filters.rooms !== null ||
+    filters.minRooms !== null ||
+    filters.maxRooms !== null ||
     filters.maxWalk !== null ||
     filters.features.length > 0
 
@@ -85,26 +85,21 @@ export default function ResultsPanel({
     <div className="results">
       <div className="filters">
         <div className="filter-row">
-          <label className="filter-field">
-            <span>{t.filterPrice}</span>
-            <select
-              value={filters.maxPrice ?? ''}
-              onChange={(e) =>
-                onFilters({ ...filters, maxPrice: e.target.value ? Number(e.target.value) : null })
-              }
-            >
-              <option value="">{t.anyValue}</option>
-              {PRICES.map((price) => (
-                <option key={price} value={price}>
-                  {formatPrice(price)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <RoomsField
-            rooms={filters.rooms}
-            atMost={filters.roomsAtMost}
-            onChange={(rooms, roomsAtMost) => onFilters({ ...filters, rooms, roomsAtMost })}
+          <RangeField
+            label={t.filterPrice}
+            min={filters.minPrice}
+            max={filters.maxPrice}
+            options={PRICES}
+            text={formatPrice}
+            onChange={(minPrice, maxPrice) => onFilters({ ...filters, minPrice, maxPrice })}
+          />
+          <RangeField
+            label={t.filterRooms}
+            min={filters.minRooms}
+            max={filters.maxRooms}
+            options={ROOMS}
+            text={String}
+            onChange={(minRooms, maxRooms) => onFilters({ ...filters, minRooms, maxRooms })}
           />
           <label className="filter-field">
             <span>{t.filterWalk}</span>

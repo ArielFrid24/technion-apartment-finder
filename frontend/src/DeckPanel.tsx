@@ -36,16 +36,14 @@ import type {
   Priorities,
   ShortlistItem,
 } from './api'
-import { NO_FILTERS } from './filters'
+import { NO_FILTERS, PRICES, ROOMS, WALKS } from './filters'
 import type { Filters } from './filters'
 import { featureLabel, formatPrice, openCondition, propertyTypeLabel, sourceName } from './format'
 import { COLORS } from './mapStyle'
 import { t } from './strings'
-import { PerRoomTag, RoomsField } from './RoomsField'
+import { PerRoomTag, RangeField } from './FilterFields'
 import { toSearchForm } from './useFilteredSearch'
 
-const PRICES = [2000, 2500, 3000, 3500, 4000, 5000]
-const WALKS = [10, 15, 20, 30]
 const FIRST_FEATURES = 8
 const FEATURES_IN_REASON = 3
 // Few at a time: the deck is asked again after every swipe, so each swipe counts at once
@@ -109,11 +107,21 @@ function loadPreferences(): Preferences | null {
     const saved = window.localStorage.getItem(STORAGE_KEY)
     if (!saved) return null
     const preferences = JSON.parse(saved) as Preferences
-    // Saved before the rooms filter could be "at most": its minimum carries over
-    return { ...preferences, must: { ...NO_FILTERS, ...preferences.must } }
+    return { ...preferences, must: savedFilters(preferences.must) }
   } catch {
     return null
   }
+}
+
+/** Filters saved by an older version: rooms was one number, "at least" or "at most". */
+function savedFilters(saved: Partial<Filters> & { rooms?: number | null; roomsAtMost?: boolean }) {
+  const { rooms, roomsAtMost, ...rest } = saved
+  const filters: Filters = { ...NO_FILTERS, ...rest }
+  if (rooms != null && filters.minRooms === null && filters.maxRooms === null) {
+    if (roomsAtMost) filters.maxRooms = rooms
+    else filters.minRooms = rooms
+  }
+  return filters
 }
 
 function toRequest(preferences: Preferences): DeckRequest {
@@ -370,13 +378,21 @@ function Setup({
 
       <h3>{t.deck.mustTitle}</h3>
       <div className="filter-row">
-        {select(t.filterPrice, must.maxPrice, PRICES, formatPrice, (maxPrice) =>
-          setMust({ ...must, maxPrice }),
-        )}
-        <RoomsField
-          rooms={must.rooms}
-          atMost={must.roomsAtMost}
-          onChange={(rooms, roomsAtMost) => setMust({ ...must, rooms, roomsAtMost })}
+        <RangeField
+          label={t.filterPrice}
+          min={must.minPrice}
+          max={must.maxPrice}
+          options={PRICES}
+          text={formatPrice}
+          onChange={(minPrice, maxPrice) => setMust({ ...must, minPrice, maxPrice })}
+        />
+        <RangeField
+          label={t.filterRooms}
+          min={must.minRooms}
+          max={must.maxRooms}
+          options={ROOMS}
+          text={String}
+          onChange={(minRooms, maxRooms) => setMust({ ...must, minRooms, maxRooms })}
         />
         {select(t.filterWalk, must.maxWalk, WALKS, t.minutesShort, (maxWalk) =>
           setMust({ ...must, maxWalk }),

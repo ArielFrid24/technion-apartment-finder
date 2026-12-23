@@ -20,9 +20,11 @@ export type FilteredSearch =
 /** The filters as a search form, or null when nothing is filtered. */
 export function toSearchForm(filters: Filters): FilterForm | null {
   const form: FilterForm = {}
-  if (filters.maxPrice !== null) form.price = { max: filters.maxPrice }
-  if (filters.rooms !== null) {
-    form.rooms = filters.roomsAtMost ? { max: filters.rooms } : { min: filters.rooms }
+  if (filters.minPrice !== null || filters.maxPrice !== null) {
+    form.price = { min: filters.minPrice ?? undefined, max: filters.maxPrice ?? undefined }
+  }
+  if (filters.minRooms !== null || filters.maxRooms !== null) {
+    form.rooms = { min: filters.minRooms ?? undefined, max: filters.maxRooms ?? undefined }
   }
   if (filters.maxWalk !== null) form.walk = { max_minutes: filters.maxWalk }
   if (filters.features.length) form.features = filters.features

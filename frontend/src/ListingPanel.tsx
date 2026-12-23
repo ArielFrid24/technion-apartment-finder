@@ -17,7 +17,7 @@ import {
 } from './format'
 import { COLORS } from './mapStyle'
 import { t } from './strings'
-import { PerRoomTag } from './RoomsField'
+import { PerRoomTag } from './FilterFields'
 
 interface Props {
   listingId: number
